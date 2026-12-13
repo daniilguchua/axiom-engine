@@ -11,10 +11,11 @@ from collections import Counter
 from flask import Blueprint, Response, g, jsonify, request
 from google import genai
 
-from core.config import get_cache_manager, get_session_manager
+from core.config import get_cache_manager, get_gemini_model, get_session_manager
 from core.decorators import rate_limit, require_configured_api_key, validate_session
-from core.prompts import DIFFICULTY_PROMPTS, get_system_prompt
+from core.prompts import DIFFICULTY_PROMPTS
 from core.prompts.document_qa import get_document_qa_prompt, get_document_simulation_instruction
+from core.prompts.examples import TRACE_STEP_EXAMPLE
 from core.repair_tester import RepairTester
 from core.utils import InputValidator
 
@@ -25,6 +26,48 @@ repair_tester = RepairTester()
 
 chat_bp = Blueprint("chat", __name__)
 
+
+_SIMULATION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "type": {"type": "string", "enum": ["simulation_playlist"]},
+        "title": {"type": "string", "description": "The specific algorithm or operation being traced."},
+        "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "step": {"type": "integer"},
+                    "is_final": {"type": "boolean"},
+                    "instruction": {"type": "string", "description": "Lead with the concrete action and its outcome."},
+                    "mermaid": {"type": "string"},
+                    "array_state": {
+                        "type": "string",
+                        "description": "Compact JSON for array traces only. Omit for other diagrams.",
+                    },
+                    "data_table": {
+                        "type": "string",
+                        "description": "A Markdown table or short list with the current values.",
+                    },
+                    "step_analysis": {
+                        "type": "object",
+                        "properties": {
+                            "what_changed": {"type": "string"},
+                            "previous_state": {"type": "string"},
+                            "current_state": {"type": "string"},
+                            "why_matters": {"type": "string"},
+                        },
+                        "required": ["what_changed", "previous_state", "current_state", "why_matters"],
+                    },
+                },
+                "required": ["step", "is_final", "instruction", "mermaid", "step_analysis"],
+            },
+        },
+    },
+    "required": ["type", "title", "steps"],
+}
 
 _ALGO_PATTERNS = [
     # Order matters! More specific patterns first.
@@ -290,8 +333,7 @@ def _format_input_for_prompt(input_data):
 {formatted}
 ```
 {type_guidance}
-**CRITICAL:** You MUST use this exact data in your simulation. Do NOT invent your own example.
-Operate on these specific values step by step. Show how each element changes throughout the algorithm.
+Use these values as a default when the user has not supplied their own input.
 """
 
 
@@ -568,7 +610,7 @@ def chat():
     # Check for regeneration trigger (user edited input data)
     is_regenerate = "REGENERATE_SIMULATION_WITH_NEW_INPUT" in user_msg
 
-    is_new_sim = any(t in user_msg.lower() for t in triggers_new)
+    is_new_sim = data.get("visualize") is True or any(t in user_msg.lower() for t in triggers_new)
 
     # Check if user wants to simulate FROM their document
     has_pdf = bool(user_db.get("vector_store"))
@@ -599,6 +641,16 @@ def chat():
     is_continue = is_explicit_continue or (
         any(t in user_msg.lower() for t in triggers_continue) and user_db["simulation_active"]
     )
+
+    # A question about "next" or "more" is different from pressing Generate more.
+    visible = data.get("visible_step")
+    if visible is not None and not (is_explicit_continue or is_new_sim or is_regenerate or is_doc_qa):
+        index = visible.get("index") if isinstance(visible, dict) else None
+        steps = user_db.get("current_sim_data") or []
+        if type(index) is not int or not 0 <= index < len(steps) or steps[index].get("instruction") != visible.get("instruction"):
+            return jsonify(error="This simulation is no longer active. Reopen it to ask about that step."), 409
+        user_db["current_step_index"] = index
+        is_continue = False
 
     # If explicit continue but session lost, re-activate the simulation
     if is_explicit_continue and not user_db["simulation_active"]:
@@ -633,27 +685,32 @@ def chat():
 
     # Generate concrete input data for simulations (unless regenerating with edited input)
     input_data = None
-    if is_new_sim and not is_regenerate:
+    has_explicit_input = bool(re.search(r"\[[^]]+\]|\b(?:target|input|search for)\s*[:=]?\s*-?\d", user_msg, re.I))
+    if is_new_sim and not is_regenerate and not has_explicit_input:
         input_data = _enrich_simulation_input(user_msg)
     elif is_new_sim and is_regenerate:
         # Input data already set from regeneration handler above
         input_data = user_db.get("input_data")
 
     # Skip cache check if regenerating (user is intentionally trying new input)
-    if is_new_sim and not is_regenerate and not cache_manager.has_pending_repair(session_id, user_msg):
-        cached_data = cache_manager.get_cached_simulation(prompt=user_msg, difficulty=difficulty)
+    if (
+        is_new_sim
+        and not has_explicit_input
+        and not is_regenerate
+        and not has_pdf
+        and not is_doc_sim
+        and not cache_manager.has_pending_repair(session_id, user_msg)
+    ):
+        cached_data = cache_manager.get_cached_simulation(prompt=user_msg, difficulty=difficulty, exact_only=True)
 
-        if cached_data:
+        if cached_data and cached_data.get("title"):
+            user_db["simulation_title"] = cached_data["title"]
             user_db["simulation_active"] = True
             user_db["current_sim_data"] = cached_data.get("steps", [])
             user_db["current_step_index"] = 0
             user_db["original_prompt"] = user_msg
             user_db["original_difficulty"] = difficulty
-            user_db["input_data"] = input_data
-
-            # Include input_data in cached response so frontend can display it
-            if input_data:
-                cached_data["input_data"] = input_data
+            user_db["input_data"] = cached_data.get("input_data")
 
             return jsonify(cached_data)
 
@@ -735,14 +792,11 @@ def chat():
             docs = unique_docs
 
             # Format context with page citations for document modes
-            if mode in ("DOCUMENT_QA", "DOCUMENT_SIMULATION"):
-                context_parts = []
-                for d in docs:
-                    page = d.metadata.get("page", d.metadata.get("source", "Unknown"))
-                    context_parts.append(f"[Page {page}]\n{d.page_content}")
-                context = "\n\n---\n\n".join(context_parts)
-            else:
-                context = "\n\n".join([d.page_content for d in docs])
+            context_parts = []
+            for d in docs:
+                page = d.metadata.get("page", d.metadata.get("source", "Unknown"))
+                context_parts.append(f"[Page {page}]\n{d.page_content}")
+            context = "\n\n---\n\n".join(context_parts)
 
             sources = [d.metadata for d in docs]
         except Exception as e:
@@ -795,144 +849,61 @@ Do NOT say "Based on the context provided..." — speak naturally.
 
     expect_json = False
 
-    # Get the appropriate system prompt for the difficulty level
-    system_prompt = get_system_prompt(difficulty)
-
-    if mode == "NEW_SIMULATION":
+    if mode in ("NEW_SIMULATION", "DOCUMENT_SIMULATION", "CONTINUE_SIMULATION"):
         expect_json = True
-        # Inject concrete input data into the system prompt
-        input_section = _format_input_for_prompt(input_data)
-        final_system_instruction = system_prompt + input_section
-
-    elif mode == "DOCUMENT_SIMULATION":
-        expect_json = True
-        # Use the full persona prompt (with Mermaid rules) + document grounding
-        input_section = _format_input_for_prompt(input_data)
-        final_system_instruction = system_prompt + input_section
-
-    elif mode == "CONTINUE_SIMULATION":
-        expect_json = True
-        last_context = "Start of simulation."
-        graph_progression = ""
-
-        if user_db["current_sim_data"]:
-            last = get_last_unique_step(user_db["current_sim_data"])
-            if last is None:
-                last = user_db["current_sim_data"][-1]
-            last_context = f"LAST STEP DATA: {last.get('data_table')}\nLAST LOGIC: {last.get('instruction')}"
-
-            # Include last 3 graphs for pattern recognition (use sanitized versions if available)
-            recent_steps = user_db["current_sim_data"][-3:]
-            if len(recent_steps) >= 3:
-                graph_progression = "\n".join(
-                    [
-                        f"**STEP {step.get('step', '?')} GRAPH:**\n```mermaid\n{step.get('mermaid_sanitized', step.get('mermaid', ''))}\n```"
-                        for step in recent_steps
-                    ]
-                )
-            elif len(recent_steps) >= 1:
-                # Fallback if fewer than 3 steps exist
-                fallback_step = recent_steps[-1]
-                mermaid_code = fallback_step.get("mermaid_sanitized", fallback_step.get("mermaid", ""))
-                graph_progression = f"**PREVIOUS GRAPH:**\n```mermaid\n{mermaid_code}\n```"
-
-        max_step = get_max_step_number(user_db["current_sim_data"])
-        step_count = max_step + 1
-
-        # Build cumulative algorithm history from step_analysis fields
-        analysis_history = ""
-        if user_db["current_sim_data"]:
-            recent_analyses = []
-            for step in user_db["current_sim_data"][-10:]:
-                sa = step.get("step_analysis", {})
-                if sa:
-                    recent_analyses.append(
-                        {
-                            "step": step.get("step", "?"),
-                            "what_changed": sa.get("what_changed", ""),
-                            "current_state": sa.get("current_state", ""),
-                            "why_matters": sa.get("why_matters", ""),
-                        }
-                    )
-            if recent_analyses:
-                analysis_history = f"""\n**ALGORITHM HISTORY (last {len(recent_analyses)} steps — maintain continuity!):**
-```json
-{json.dumps(recent_analyses, indent=1)}
-```
-"""
-
-        # Include original input data so LLM remembers the dataset
-        stored_input = user_db.get("input_data")
-        input_reminder = _format_input_for_prompt(stored_input) if stored_input else ""
-
-        # Get difficulty-appropriate continuation prompt
-        continuation_style = {
-            "explorer": "Keep the tone FUN and FRIENDLY. Use emojis and analogies.",
-            "engineer": "Maintain technical precision. Show calculations and complexity.",
-            "architect": "Include hardware context, tensor shapes, and scaling analysis.",
+        styles = {
+            "explorer": "Use plain language and a short analogy when it helps.",
+            "engineer": "Explain the invariant, relevant calculations, and complexity.",
+            "architect": "Explain the underlying theory, trade-offs, and relevant system costs.",
         }
-
-        # Include original simulation request for context preservation
-        original_prompt_reminder = ""
-        if user_db.get("original_prompt"):
-            original_prompt_reminder = f"\n**ORIGINAL TASK:** {user_db['original_prompt']}\n"
-
-        final_system_instruction = f"""
-{system_prompt}
-
-**MODE: CONTINUATION (JSON ONLY)**
-**TASK:** Resume the simulation from the Context below.
-**STYLE REMINDER:** {continuation_style.get(difficulty, "")}
-{original_prompt_reminder}
-{input_reminder}
-{analysis_history}
-
-**CRITICAL INSTRUCTIONS FOR CONTINUATION:**
-
-1. **EXAMINE THE PROGRESSION BELOW** - These are the last 3 steps showing how the algorithm has evolved:
-
-{graph_progression}
-
-2. **YOUR TASK - GENERATE THE NEXT 3 NEW STEPS:**
-   - You will create Steps {step_count}, {step_count + 1}, and {step_count + 2}
-   - These are BRAND NEW steps that continue the algorithm forward
-   - Each step MUST show DIFFERENT state than all previous steps
-   - DO NOT regenerate or copy Step {step_count - 1} (the last step shown above)
-
-3. **HOW TO EVOLVE THE GRAPH:**
-   - Keep the same node IDs (if previous graphs use H1, H2... keep those exact IDs)
-   - UPDATE node labels to show new values (e.g., "H1 | z:0.8" → "H1 | z:0.9")
-   - MOVE the 'active' class to the next node being processed
-   - CHANGE edge styling if relationships evolve
-   - NO RUNTIME SUBGRAPHS - put Call Stack/Queue data in data_table HTML field
-
-4. **ALGORITHM MUST PROGRESS:**
-   - If last step processed Node A, next step processes Node B or a different phase
-   - If last step was "iteration 1", next step is "iteration 2" or "phase complete"
-   - Each of your 3 steps should show measurable forward progress
-   - FORBIDDEN: Outputting the same graph state 3 times with no changes
-
-**CONTEXT:** {last_context}
-
-**REQUIREMENTS:**
-1. **CRITICAL - EXACTLY 3 STEPS REQUIRED:**
-   - Your output MUST be a JSON object with a "steps" array containing EXACTLY 3 step objects
-   - Format: `{{"steps": [{{"step": {step_count}, ...}}, {{"step": {step_count + 1}, ...}}, {{"step": {step_count + 2}, ...}}]}}`
-   - Step numbers MUST be {step_count}, {step_count + 1}, {step_count + 2}
-   - ❌ WRONG: `{{"steps": [{{"step": {step_count}}}]}}` (only 1 step)
-   - ❌ WRONG: `{{"steps": [{{"step": {step_count - 1}, ...}}]}}` (regenerating old step)
-   - ✅ CORRECT: Object with "steps" array containing 3 distinct step objects with ascending numbers
-   - VIOLATION = SYSTEM CRASH. You MUST output exactly 3 steps.
-2. Maintain the depth and style of the {difficulty.upper()} mode.
-3. **ENDING CRITERIA:** Set `is_final: true` when algorithm reaches natural termination (array sorted, goal found, queue empty, all nodes visited). Target 8-12 total steps for engineer difficulty. Current step count: {step_count}.
-4. **FORMAT:** Output strictly a JSON object with a "steps" key containing the array. Do NOT output a 'summary' field.
+        final_system_instruction = f"""Teach this algorithm through a worked execution trace.
+{styles[difficulty]}
+Begin at the decision a beginner might find confusing. Tie the diagram, explanation and data table to
+the same example. When alternatives exist, show the rejected option and the exact reason it fails.
+For a concept, use a concrete example with named relationships. Give a short prediction question before
+revealing the answer in the next step. For a document, cite the supplied page by each supported claim.
+Distinguish invented examples from facts in a document. Never fabricate quotations or citations.
+Use the user's input and constraints. Work out the values and decisions before writing each step.
+For example, "The midpoint is index 3 (23). Since 23 < 37, search indices 4–6 next."
+Show the complete execution when it fits in eight steps. Use fewer steps when the algorithm
+finishes sooner. For longer traces, give up to eight consecutive steps and leave the final
+flag false so the learner can continue. Each step advances one meaningful operation.
+- Explain what was compared or updated, the result, and what it implies for the next operation.
+- Use the flowchart to show the actual array, tree, graph or state of the input. Give entities stable IDs,
+  use short quoted labels and one edge per line, and mark the current entities with Mermaid's active class.
+  Use edges for actual links or relationships in the input. Show the same entities across steps,
+  including those that have been visited or excluded, unless the operation adds or removes them.
+- For a linear array, set array_state to a JSON-encoded object with the full before and after
+  arrays in index order. Example array_state value for inserting 5 into [8,5,3]:
+  {{"before":[8,5,3],"after":[5,8,3],"moved_from":1,"moved_to":0,"sorted_through":1}}
+  If a value moved, give its from/to indices. For insertion sort, give the final index of the
+  sorted prefix. For binary search, give low, mid and high as used for the comparison.
+- Put the tracked values in a compact Markdown table and use the analysis fields for the before/after states
+  and why the transition is valid.
+Set is_final only when the trace reaches the algorithm's stopping condition.
+Here is one worked step. Apply its level of detail to the requested algorithm:
+{TRACE_STEP_EXAMPLE}
 """
+        if mode == "CONTINUE_SIMULATION":
+            previous_steps = user_db["current_sim_data"]
+            next_step = get_max_step_number(previous_steps) + 1
+            final_system_instruction += f"""
+Continue {user_db.get("original_prompt", "the current simulation")} at step {next_step}.
+Preserve the input, node IDs, and state from the previous steps. Advance the algorithm.
+Recent steps: {json.dumps(previous_steps[-3:], ensure_ascii=False)}
+{_format_input_for_prompt(user_db.get("input_data"))}
+"""
+        else:
+            final_system_instruction += "Start numbering at step 0.\n" + _format_input_for_prompt(input_data)
 
     elif mode == "CONTEXTUAL_QA":
         expect_json = False
         curr_state = ""
         if user_db["current_sim_data"]:
-            curr_state = user_db["current_sim_data"][-1].get("instruction", "No context")
+            steps = user_db["current_sim_data"]
+            position = visible["index"] if visible is not None else user_db.get("current_step_index", len(steps) - 1)
+            position = min(max(position, 0), len(steps) - 1)
+            curr_state = json.dumps({"displayed_step": position + 1, "snapshot": steps[position]}, ensure_ascii=False)
 
         # Adjust QA style based on difficulty
         qa_style = {
@@ -988,7 +959,7 @@ You are **AXIOM**, an expert CS teaching assistant. Answer the user's question t
 
     if mode == "CONTINUE_SIMULATION":
         max_step = get_max_step_number(user_db["current_sim_data"])
-        user_msg_for_prompt = f"CONTINUE_SIMULATION from step {max_step}. Generate the next 3 steps as a JSON steps array starting with step {max_step + 1}."
+        user_msg_for_prompt = f"Continue the simulation starting at step {max_step + 1}."
     elif mode == "DOCUMENT_SIMULATION":
         user_msg_for_prompt = f"Generate a step-by-step simulation of the algorithm/concept described in the document excerpts below. The user asked: {user_msg}"
     else:
@@ -1002,18 +973,22 @@ You are **AXIOM**, an expert CS teaching assistant. Answer the user's question t
 **USER:** {user_msg_for_prompt}
 """
 
+    def log_generation(*args):
+        # The diagnostics table is shared. Course materials belong to the current session.
+        if not has_pdf:
+            _log_diagnostic(*args)
+
     def generate():
         """Stream LLM response chunks, then post-process JSON for simulation storage."""
-        if mode == "CONTINUE_SIMULATION":
-            temp_map = {"explorer": 0.7, "engineer": 0.6, "architect": 0.5}
-        else:
-            temp_map = {"explorer": 0.55, "engineer": 0.4, "architect": 0.3}
-
         config = {
-            "temperature": temp_map.get(difficulty, 0.4),
-            "max_output_tokens": 14000,
-            "response_mime_type": "application/json" if expect_json else "text/plain",
+            "max_output_tokens": 12000,
+            "http_options": genai.types.HttpOptions(timeout=45_000),
         }
+        model = get_gemini_model()
+        if expect_json:
+            config.update(response_mime_type="application/json", response_json_schema=_SIMULATION_SCHEMA)
+            if model.removeprefix("models/") in {"gemini-3.6-flash", "gemini-3.7-flash", "gemini-3.8-flash"}:
+                config["thinking_config"] = genai.types.ThinkingConfig(thinking_level="LOW")
 
         # Get client and generate content with streaming
         from core.config import get_genai_client
@@ -1021,183 +996,108 @@ You are **AXIOM**, an expert CS teaching assistant. Answer the user's question t
         client = get_genai_client()
         if not client:
             logger.error("Gemini client not initialized")
-            yield "ERROR: Gemini API not initialized"
+            yield "**SYSTEM ERROR:** Gemini is unavailable. Check the server configuration."
             return
 
-        full_response = ""
+        chunks = []
 
         try:
             stream = client.models.generate_content_stream(
-                model="gemini-flash-latest", contents=full_prompt, config=genai.types.GenerateContentConfig(**config)
+                model=model, contents=full_prompt, config=genai.types.GenerateContentConfig(**config)
             )
 
             for chunk in stream:
                 if chunk.text:
-                    clean_chunk = chunk.text
-                    full_response += clean_chunk
-                    yield clean_chunk
-        except StopIteration:
-            # Stream ended normally - this is expected when the stream completes
-            pass
+                    chunks.append(chunk.text)
+                    if not expect_json:
+                        yield chunk.text
         except Exception as e:
             logger.exception(f"Streaming error: {e}")
-            yield f"\n\n**SYSTEM ERROR:** {str(e)}"
+            yield "\n\n**SYSTEM ERROR:** Gemini could not complete the request. Check the server key, model access, or quota."
+            return
+
+        full_response = "".join(chunks)
 
         # Post-stream processing
 
         if expect_json:
             try:
                 clean_json = full_response.strip()
-
-                # Remove markdown code blocks
-                if "```json" in clean_json:
-                    parts = clean_json.split("```json")
-                    if len(parts) > 1:
-                        clean_json = parts[1].split("```")[0]
-                elif "```" in clean_json:
-                    parts = clean_json.split("```")
-                    if len(parts) >= 3:
-                        inner = parts[1].strip()
-                        # Strip optional language tag (e.g. "json\n{...}" -> "{...")
-                        if inner and "\n" in inner and inner.split("\n", 1)[0].strip().isalpha():
-                            inner = inner.split("\n", 1)[1].strip()
-                        clean_json = inner
-
-                clean_json = clean_json.strip()
-
-                # Reject if it looks like code (Python, JS, pseudocode, etc.)
-                code_patterns = (
-                    "queue",
-                    "def ",
-                    "import ",
-                    "class ",
-                    "if ",
-                    "for ",
-                    "while ",
-                    "pseudocode",
-                    "function",
-                    "const ",
-                    "let ",
-                    "var ",
-                    "return ",
-                    "#!/",
-                    "#include",
-                    "public ",
-                    "private ",
-                    "void ",
-                    "int ",
-                    "// ",
-                    "/* ",
-                    "async ",
-                    "await ",
-                    "console.",
-                    "print(",
-                    "python\n",
-                    "javascript\n",
-                    "java\n",  # Markdown language tags
-                )
-                stripped = clean_json.lstrip()
-                if stripped.startswith(code_patterns) or not (stripped.startswith("{") or stripped.startswith("[")):
-                    logger.error(f"[ERROR] AI output is not JSON. First 200 chars: {clean_json[:200]}")
-                    raise ValueError("AI generated code/text instead of JSON. Please retry.")
+                if clean_json.startswith("```"):
+                    first_line, _, remainder = clean_json.partition("\n")
+                    if first_line in ("```", "```json") and remainder.endswith("```"):
+                        clean_json = remainder[:-3].strip()
 
                 data_obj = json.loads(clean_json)
-                new_steps = []
+                new_steps = data_obj.get("steps") if isinstance(data_obj, dict) else data_obj
+                if not isinstance(new_steps, list):
+                    raise ValueError("Simulation is missing its steps array")
 
-                if isinstance(data_obj, dict) and "steps" in data_obj:
-                    new_steps = data_obj["steps"]
-                elif isinstance(data_obj, list):
-                    new_steps = data_obj
+                for step in new_steps:
+                    if isinstance(step, dict) and isinstance(step.get("array_state"), str):
+                        try:
+                            step["array_state"] = json.loads(step["array_state"])
+                        except ValueError:
+                            step.pop("array_state")
 
-                if not new_steps:
-                    logger.error("[ERROR] LLM returned empty/invalid steps")
-                    # Log diagnostic with empty steps
-                    storage_before = user_db.get("current_sim_data", [])
-                    _log_diagnostic(
+                storage_before = user_db.get("current_sim_data", [])
+                cleaned_steps, _ = validate_and_clean_steps(new_steps, storage_before, mode)
+                if not cleaned_steps:
+                    log_generation(
                         cache_manager,
                         session_id,
                         mode,
                         difficulty,
                         full_response,
-                        [],
+                        new_steps,
                         [],
                         storage_before,
                         storage_before,
                         False,
-                        "Empty steps",
+                        "No usable steps",
                     )
-                else:
-                    [s.get("step", "?") for s in new_steps]
+                    yield "**SYSTEM ERROR:** Gemini returned no usable steps. Try generating the simulation again."
+                    return
 
-                    storage_before = user_db.get("current_sim_data", [])
+                storage_after = storage_before + cleaned_steps if mode == "CONTINUE_SIMULATION" else cleaned_steps
+                user_db["current_sim_data"] = storage_after
+                user_db["current_step_index"] = len(storage_after) - 1
 
-                    cleaned_steps, validation_warnings = validate_and_clean_steps(new_steps, storage_before, mode)
+                expected_len = get_max_step_number(storage_after) + 1
+                integrity_pass = len(storage_after) == expected_len
+                integrity_error = "" if integrity_pass else f"length {len(storage_after)} != expected {expected_len}"
+                if integrity_error:
+                    logger.error("[ERROR] INTEGRITY FAILED: %s", integrity_error)
+                log_generation(
+                    cache_manager,
+                    session_id,
+                    mode,
+                    difficulty,
+                    full_response,
+                    new_steps,
+                    cleaned_steps,
+                    storage_before,
+                    storage_after,
+                    integrity_pass,
+                    integrity_error,
+                )
+                if storage_after[-1].get("is_final"):
+                    logger.info("[DONE] Simulation complete (%d steps)", len(storage_after))
+                    user_db["awaiting_verification"] = True
 
-                    if not cleaned_steps:
-                        logger.warning(f"[WARN] All {len(new_steps)} steps rejected during validation")
-                        _log_diagnostic(
-                            cache_manager,
-                            session_id,
-                            mode,
-                            difficulty,
-                            full_response,
-                            new_steps,
-                            [],
-                            storage_before,
-                            storage_before,
-                            False,
-                            "Validation rejected all",
-                        )
-                    else:
-                        # Store steps
-                        if mode in ("NEW_SIMULATION", "DOCUMENT_SIMULATION"):
-                            user_db["current_sim_data"] = cleaned_steps
-                        else:
-                            user_db["current_sim_data"].extend(cleaned_steps)
+                # Send the validated playlist that the server will use for continuation.
+                playlist = data_obj if isinstance(data_obj, dict) else {"type": "simulation_playlist"}
+                user_db["simulation_title"] = playlist.get("title")
+                yield json.dumps({**playlist, "steps": cleaned_steps}, ensure_ascii=False)
 
-                        storage_after = user_db["current_sim_data"]
-
-                        user_db["current_step_index"] = len(user_db["current_sim_data"]) - 1
-
-                        max_step = get_max_step_number(storage_after)
-                        array_len = len(storage_after)
-                        expected_len = max_step + 1
-
-                        [s.get("step", "?") for s in storage_after]
-
-                        integrity_pass = array_len == expected_len
-                        integrity_error = ""
-
-                        if not integrity_pass:
-                            integrity_error = f"length {array_len} != max+1 {expected_len}"
-                            logger.error(f"[ERROR] INTEGRITY FAILED: {integrity_error}")
-
-                        # Log diagnostic to database
-                        _log_diagnostic(
-                            cache_manager,
-                            session_id,
-                            mode,
-                            difficulty,
-                            full_response,
-                            new_steps,
-                            cleaned_steps,
-                            storage_before,
-                            storage_after,
-                            integrity_pass,
-                            integrity_error,
-                        )
-
-                        last_step = storage_after[-1]
-                        is_final = last_step.get("is_final", False)
-
-                        if is_final:
-                            logger.info(f"[DONE] Simulation complete ({len(storage_after)} steps)")
-                            user_db["awaiting_verification"] = True
-
-            except json.JSONDecodeError as e:
-                logger.error(f"JSON decode error: {e}")
-            except Exception as e:
-                logger.exception(f"Post-processing error: {e}")
+            except (TypeError, ValueError) as e:
+                logger.warning("Gemini returned an invalid simulation: %s", e)
+                yield "**SYSTEM ERROR:** Gemini returned an invalid simulation. Try generating it again."
+                return
+            except Exception:
+                logger.exception("Simulation processing failed")
+                yield "**SYSTEM ERROR:** Axiom could not process the simulation. Check the server logs."
+                return
 
         # Update chat history
         # For continuations and JSON responses, store clean summaries instead of

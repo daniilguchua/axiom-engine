@@ -1,0 +1,262 @@
+/* Change depth inside the same example. */
+#guided-depth {
+    margin: 0 0 16px;
+}
+.depth-switch {
+    display: inline-flex;
+    gap: 3px;
+    background: #0e0f19;
+    border: 1px solid #343447;
+    border-radius: 13px;
+    padding: 4px;
+}
+:is(#pdf-studio, #learn) .depth-switch button {
+    color: #a6a9c1;
+    padding: 9px 14px;
+    white-space: nowrap;
+    font-size: 13px;
+    gap: 8px;
+}
+:is(#pdf-studio, #learn) .depth-switch [aria-pressed='true'] {
+    color: #e6dfff;
+    background: #342a51;
+    box-shadow: inset 0 0 0 1px #574376;
+}
+.meter {
+    display: inline-flex;
+    align-items: end;
+    gap: 2px;
+}
+.meter i {
+    display: block;
+    width: 3px;
+    height: 5px;
+    border-radius: 3px;
+    background: #44405a;
+}
+.meter i:nth-child(2) {
+    height: 9px;
+}
+.meter i:nth-child(3) {
+    height: 13px;
+}
+.meter i.on {
+    background: #c3a9ff;
+}
+.depth-hint {
+    margin: 17px 0;
+    padding: 13px 14px;
+    border-radius: 10px;
+    border-left: 2px solid #977ae8;
+    background: #211e32;
+    overflow-wrap: anywhere;
+}
+.depth-hint b {
+    color: #d5c3ff;
+    font: 500 13px/1.5 var(--font-mono);
+}
+.depth-hint span {
+    display: block;
+    margin-top: 6px;
+    color: #cdcde1;
+    font: 14px/1.55 var(--font-sans);
+}
+.cost-panel {
+    background: #141521;
+    border: 1px solid #343447;
+    border-radius: 16px;
+    padding: 20px;
+    margin-top: 14px;
+}
+#study-more .cost-panel {
+    margin-top: 0;
+}
+.cost-panel h4 {
+    font: 600 17px var(--font-header);
+    margin: 18px 0 6px;
+}
+.cost-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.5fr;
+    gap: 12px;
+    margin-bottom: 15px;
+}
+.cost-grid span {
+    color: #aaaac2;
+    font: 12px/1.4 var(--font-sans);
+}
+.cost-grid b {
+    display: block;
+    margin-top: 6px;
+    font: 600 16px/1.4 var(--font-mono);
+    color: var(--study-mint);
+}
+.cost-grid span:last-child b {
+    color: #c5afff;
+}
+#lobby-panel {
+    isolation: isolate;
+}
+#welcome {
+    position: relative;
+}
+#welcome:before,
+#welcome:after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 auto -16% -9vw;
+    width: 38vw;
+    background: radial-gradient(circle at 47% 50%, #ac96ff52 1px, transparent 1.5px) 0 0/24px 24px;
+    mask-image: radial-gradient(ellipse at center, black, transparent 69%);
+    transform: rotate(-18deg);
+    pointer-events: none;
+}
+#welcome:after {
+    left: auto;
+    right: -9vw;
+    transform: rotate(18deg);
+}
+#lobby-panel {
+    overflow-x: hidden;
+}
+#study-prompt {
+    box-shadow:
+        0 0 0 4px #ac80ff0c,
+        0 10px 65px #4f2ab33a;
+}
+#learn.preview {
+    background: linear-gradient(110deg, #151522 30%, #191827);
+    box-shadow:
+        0 30px 90px #0101074d,
+        0 0 0 5px #aca4ff04;
+}
+#study-toolbar .study-tabs button {
+    transition: 0.2s;
+}
+#learn:not(.preview) #study-toolbar {
+    padding-bottom: 10px;
+}
+#learn:not(.preview) #study-toolbar h2 {
+    margin: 5px 0;
+}
+#learn:not(.preview) .s-board {
+    background-image:
+        radial-gradient(#ffffff19 0.85px, transparent 0.9px),
+        radial-gradient(ellipse at 45% 40%, #19182c80, transparent 68%);
+    background-size:
+        18px 18px,
+        100% 100%;
+}
+#learn .s-node.chosen .disc {
+    filter: drop-shadow(0 0 13px #9d76ff50);
+}
+#learn .s-edge.via .wire {
+    filter: drop-shadow(0 0 5px #5becc239);
+}
+#learn .s-node .disc,
+#learn .s-edge .wire {
+    transition:
+        stroke 0.15s,
+        fill 0.15s;
+}
+#learn:not(.preview) .s-graph[width='100%'] {
+    max-height: 38vh;
+}
+#learn:not(.preview) #study-grid {
+    min-height: 465px;
+}
+#study-more .s-practice .s-btn[aria-pressed='true'] {
+    background: #284338;
+    border-color: #6de6cc;
+    color: white;
+}
+#learn .s-board .s-tools {
+    background: #171821e8;
+}
+#study-more {
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+    align-items: start;
+}
+#study-more > * {
+    min-width: 0;
+}
+#study-more .cost-panel {
+    grid-column: 1/-1;
+}
+@media (min-width: 801px) and (max-height: 840px) {
+    #welcome {
+        padding: 28px 0 24px;
+    }
+    #welcome h1 {
+        font-size: clamp(42px, 4.6vw, 58px);
+    }
+    #welcome p {
+        margin: 10px auto 19px;
+    }
+    .study-links {
+        margin-top: 10px;
+    }
+    .preview .s-graph[width='100%'] {
+        max-height: 28vh;
+    }
+    .preview #playback {
+        padding: 8px 18px;
+    }
+    .preview .preview-card {
+        padding: 24px 30px;
+    }
+    .preview .comparisons {
+        margin: 14px 0;
+    }
+    .preview #study-toolbar {
+        padding-block: 9px;
+    }
+}
+@media (max-width: 800px) {
+    #learn:not(.preview) #study-grid {
+        min-height: 0;
+    }
+    #learn:not(.preview) .s-graph[width='100%'] {
+        max-height: clamp(148px, 21dvh, 230px);
+    }
+    #guided-depth {
+        margin-bottom: 8px;
+    }
+    .depth-switch {
+        display: flex;
+        width: 100%;
+        max-width: 420px;
+    }
+    :is(#pdf-studio, #learn) .depth-switch button {
+        flex: 1;
+        padding: 7px 5px;
+        font-size: 12px;
+        gap: 5px;
+    }
+    #study-more {
+        grid-template-columns: 1fr;
+    }
+    .cost-grid {
+        gap: 6px;
+    }
+    .cost-grid b {
+        font-size: 13px;
+    }
+    #tutor:not(.collapsed, .tall) {
+        height: clamp(186px, calc(100dvh - 539px), 43dvh);
+    }
+    #learn:not(.preview) .s-board {
+        padding-block: 5px;
+    }
+    #welcome:before,
+    #welcome:after {
+        display: none;
+    }
+}
+@media (max-width: 365px) {
+    .meter {
+        display: none;
+    }
+}

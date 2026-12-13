@@ -187,7 +187,7 @@
         }
         
         const lastStep = playlist[playlist.length - 1];
-        if (!lastStep.is_final) {
+        if (!lastStep.is_final || !playlist.every((_, index) => AXIOM.simulation.validatedSteps.has(`${simId}_${index}`))) {
             return;
         }
         
@@ -280,28 +280,31 @@
     
     // --- File Upload ---
     
-    async function uploadFile(file) {
+    async function uploadFile(file, sessionId = AXIOM.currentSessionId, signal) {
         const fd = new FormData();
         fd.append('file', file);
-        fd.append('session_id', AXIOM.currentSessionId);
+        fd.append('session_id', sessionId);
         
         const response = await fetch(`${API_URL}/upload`, {
             method: 'POST',
+            signal,
             body: fd
         });
-        return await response.json();
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || `Upload failed (HTTP ${response.status}).`);
+        return data;
     }
     
     // --- Session Reset ---
     
-    async function resetSession() {
+    async function resetSession(forgetDocument = false) {
         if (AXIOM.currentSessionId) {
 
             try {
                 await fetch(`${API_URL}/reset`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ session_id: AXIOM.currentSessionId })
+                    body: JSON.stringify({ session_id: AXIOM.currentSessionId, forget_document: forgetDocument })
                 });
             } catch (err) {
                 console.error('[AXIOM:API] Reset failed:', err);
@@ -311,31 +314,30 @@
     
     // --- Chat (Streaming) - Now With Difficulty Parameter ---
     
-    async function sendChatMessage(text, difficulty = 'engineer') {
+    async function sendChatMessage(text, difficulty = 'engineer', visualize = false) {
         const response = await fetch(`${API_URL}/chat`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ 
                 message: text,
                 session_id: AXIOM.currentSessionId,
-                difficulty: difficulty  // NEW: Include difficulty level
+                difficulty,
+                visualize,
+                visible_step: visualize ? undefined : AXIOM.simulation.visible
             })
         });
         
         if (!response.ok) {
-            throw new Error(`Server error: ${response.status}`);
+            const body = await response.json().catch(() => ({}));
+            throw new Error(body.error || `Request failed (HTTP ${response.status}).`);
         }
-        
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let fullText = "";
-        
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            fullText += decoder.decode(value, { stream: true });
+
+        const fullText = await response.text();
+        const streamError = '**SYSTEM ERROR:** ';
+        const errorStart = fullText.lastIndexOf(streamError);
+        if (errorStart !== -1) {
+            throw new Error(fullText.slice(errorStart + streamError.length));
         }
-        
         return fullText;
     }
     

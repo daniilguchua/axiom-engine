@@ -12,7 +12,7 @@ import time
 
 from flask import Blueprint, g, jsonify, request
 
-from core.config import get_cache_manager, get_session_manager
+from core.config import get_cache_manager, get_gemini_model, get_session_manager
 from core.decorators import require_configured_api_key, validate_session
 from core.utils import sanitize_mermaid_code
 
@@ -85,6 +85,8 @@ def repair_tier_result():
     """
     data = request.get_json()
     session_id = g.session_id
+    if get_session_manager().get_session(session_id).get("vector_store"):
+        return jsonify(status="private")
 
     sim_id = data.get("sim_id", "")
     step_index = data.get("step_index", 0)
@@ -155,6 +157,8 @@ def confirm_complete():
     """
     data = request.get_json()
     session_id = g.session_id
+    if get_session_manager().get_session(session_id).get("vector_store"):
+        return jsonify(status="private")
     data.get("sim_id")
     step_count = data.get("step_count", 0)
     client_steps = data.get("steps")
@@ -202,7 +206,12 @@ def confirm_complete():
     cache_manager.clear_broken_status(original_prompt, original_difficulty)
 
     # Cache the simulation with the (potentially repaired) steps
-    full_playlist = {"type": "simulation_playlist", "steps": user_db["current_sim_data"]}
+    full_playlist = {
+        "type": "simulation_playlist",
+        "title": user_db.get("simulation_title"),
+        "steps": user_db["current_sim_data"],
+        "input_data": user_db.get("input_data"),
+    }
 
     success = cache_manager.save_simulation(
         prompt=original_prompt,
@@ -230,6 +239,8 @@ def repair_failed():
     """
     data = request.get_json()
     session_id = g.session_id
+    if get_session_manager().get_session(session_id).get("vector_store"):
+        return jsonify(status="private")
     data.get("sim_id")
     step_index = data.get("step_index", 0)
 
@@ -297,7 +308,7 @@ def repair():
                 break
 
     # Mark repair as pending (prevents premature caching)
-    if original_prompt:
+    if original_prompt and not user_db.get("vector_store"):
         cache_manager.mark_repair_pending(session_id, original_prompt, step_index)
 
     try:
@@ -330,7 +341,7 @@ OUTPUT ONLY THE MODIFIED MERMAID CODE. No explanation, no markdown blocks."""
                 fallback_response = {"status": "error", "message": "Gemini API not configured"}
                 return jsonify(fallback_response), 500
 
-            response = client.models.generate_content(model="gemini-2.5-flash", contents=fallback_prompt)
+            response = client.models.generate_content(model=get_gemini_model(fast=True), contents=fallback_prompt)
 
             if "```" in response.text:
                 ai_fix = response.text.split("```")[1].replace("mermaid", "").strip()
@@ -398,7 +409,7 @@ Common Mermaid syntax issues to fix:
 
 OUTPUT ONLY THE FIXED MERMAID CODE. No explanation, no markdown code blocks."""
 
-        model_name = "gemini-2.5-pro" if attempt_number >= 3 else "gemini-2.5-flash"
+        model_name = get_gemini_model(fast=attempt_number < 3)
 
         logger.info(f"[REPAIR] Calling LLM ({model_name}) for attempt {attempt_number}...")
 
@@ -445,20 +456,21 @@ OUTPUT ONLY THE FIXED MERMAID CODE. No explanation, no markdown code blocks."""
 
         duration_ms = int((time.time() - start_time) * 1000)
 
-        cache_manager.log_repair(
-            repair_method=f"FAILED_ATTEMPT_{attempt_number}",
-            broken_code=bad_code,
-            error_msg=error_msg,
-            fixed_code="",
-            success=False,
-            session_id=session_id,
-            duration_ms=duration_ms,
-        )
+        if not user_db.get("vector_store"):
+            cache_manager.log_repair(
+                repair_method=f"FAILED_ATTEMPT_{attempt_number}",
+                broken_code=bad_code,
+                error_msg=error_msg,
+                fixed_code="",
+                success=False,
+                session_id=session_id,
+                duration_ms=duration_ms,
+            )
 
-        if original_prompt:
-            cache_manager.mark_repair_resolved(session_id, original_prompt, step_index, success=False)
+            if original_prompt:
+                cache_manager.mark_repair_resolved(session_id, original_prompt, step_index, success=False)
 
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": "Gemini could not repair the diagram. Check the server logs."}), 502
 
 
 @repair_bp.route("/repair-success", methods=["POST"])
@@ -467,6 +479,8 @@ def repair_success():
     """Client reports a repair was verified working."""
     data = request.get_json()
     session_id = g.session_id
+    if get_session_manager().get_session(session_id).get("vector_store"):
+        return jsonify(status="private")
     step_index = data.get("step_index", 0)
 
     session_manager = get_session_manager()

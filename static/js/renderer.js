@@ -77,7 +77,7 @@
         graphDiv.textContent = code;
         Object.assign(graphDiv.style, {
             transformOrigin: "0 0",
-            transition: "transform 0.05s linear, opacity 0.3s ease",
+            transition: "opacity 0.2s ease",
             width: "100%",
             height: "100%",
             opacity: "0"
@@ -99,7 +99,11 @@
         const overlay = document.createElement('div');
         overlay.className = 'hud-overlay';
         overlay.innerHTML = `
-            <div class="hud-text">Scroll • Pan • Click</div>
+            <div class="graph-zoom" role="group" aria-label="Diagram zoom">
+                <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+                <button type="button" data-zoom="fit" aria-label="Fit diagram">Fit</button>
+                <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+            </div>
             <button class="graph-toggle-btn" onclick="toggleGraphTheme(this)">
                 <span>☀</span> VIEW: BLUEPRINT
             </button>
@@ -109,35 +113,25 @@
     
     // --- Render Attempt With Timeout ---
     
-    async function attemptRender(graphDiv, wrapper) {
-        const code = graphDiv.textContent;
-
+    async function attemptRender(graphDiv) {
+        let timeout;
         try {
-            await new Promise(r => setTimeout(r, 50));
-
-            const startTime = Date.now();
-
-            // Race between render and timeout
-            const result = await Promise.race([
-                mermaid.run({ nodes: [graphDiv] }).then(() => {
-                    return { success: true };
-                }),
-                new Promise((_, reject) =>
-                    setTimeout(() => {
-                        console.error(`[AXIOM:RENDERER] Render timeout after ${RepairConfig.RENDER_TIMEOUT_MS}ms`);
-                        reject(new Error('Render timeout'));
-                    }, RepairConfig.RENDER_TIMEOUT_MS)
-                )
+            await AXIOM.loadDiagrams();
+            await Promise.race([
+                mermaid.run({ nodes: [graphDiv] }),
+                new Promise((_, reject) => {
+                    timeout = setTimeout(() => reject(new Error('Render timeout')), RepairConfig.RENDER_TIMEOUT_MS);
+                })
             ]);
-
-            return result;
+            if (!graphDiv.querySelector('svg')) throw new Error('Mermaid returned no diagram');
+            return { success: true };
         } catch (error) {
-            const errorMsg = error.message || 'Unknown render error';
-            console.error('[AXIOM:RENDERER] Render failed:', errorMsg);
-            return { success: false, error: errorMsg };
+            return { success: false, error: error.message || 'Unknown render error' };
+        } finally {
+            clearTimeout(timeout);
         }
     }
-    
+
     // --- Success Handler ---
     
     function onRenderSuccess(wrapper, graphDiv, code, simId, stepIndex, wasRepaired = false) {
@@ -210,29 +204,29 @@
             }
 
             // GHOST: Automatically capture and test in background
-            if (AXIOM.api && AXIOM.api.ghostCaptureAndTest) {
+            if (new URLSearchParams(location.search).get('repairTrace') === '1') {
                 AXIOM.api.ghostCaptureAndTest(rawGraph, simId, stepIndex, null);
             }
 
             const preElement = codeBlock.parentElement;
-            const sanitizedGraph = AXIOM.sanitizer.sanitizeMermaidString(rawGraph);
+            const source = rawGraph.trim().replace(/^```(?:mermaid)?\s*|\s*```$/g, '');
 
             // Create the wrapper structure
             const wrapper = createGraphWrapper(simId, stepIndex);
-            const graphDiv = createGraphDiv(sanitizedGraph);
+            const graphDiv = createGraphDiv(source);
 
             wrapper.appendChild(createOverlay());
             wrapper.appendChild(graphDiv);
             preElement.replaceWith(wrapper);
 
             // Attempt initial render
-            const renderResult = await attemptRender(graphDiv, wrapper);
+            const renderResult = await attemptRender(graphDiv);
 
             if (renderResult.success) {
-                onRenderSuccess(wrapper, graphDiv, sanitizedGraph, simId, stepIndex, false);
+                onRenderSuccess(wrapper, graphDiv, source, simId, stepIndex, false);
             } else {
                 console.error('[AXIOM:RENDERER] Initial render failed:', renderResult.error);
-                await AXIOM.repairSystem.startRepairProcess(wrapper, sanitizedGraph, renderResult.error, simId, stepIndex);
+                await AXIOM.repairSystem.startRepairProcess(wrapper, source, renderResult.error, simId, stepIndex);
             }
         }
     }
@@ -252,22 +246,71 @@
             <div class="step-item">
                 <div class="step-detail">
                     <div class="step-label">What Changed</div>
-                    <div class="step-value">${analysis.what_changed || 'N/A'}</div>
+                    <div class="step-value">${AXIOM.escapeHtml(analysis.what_changed || 'N/A')}</div>
                 </div>
                 <div class="step-detail">
                     <div class="step-label">Previous State</div>
-                    <div class="step-value">${analysis.previous_state || 'N/A'}</div>
+                    <div class="step-value">${AXIOM.escapeHtml(analysis.previous_state || 'N/A')}</div>
                 </div>
                 <div class="step-detail">
                     <div class="step-label">Current State</div>
-                    <div class="step-value">${analysis.current_state || 'N/A'}</div>
+                    <div class="step-value">${AXIOM.escapeHtml(analysis.current_state || 'N/A')}</div>
                 </div>
                 <div class="step-detail">
                     <div class="step-label">Why It Matters</div>
-                    <div class="step-value">${analysis.why_matters || 'N/A'}</div>
+                    <div class="step-value">${AXIOM.escapeHtml(analysis.why_matters || 'N/A')}</div>
                 </div>
             </div>
         `;
+    }
+
+    function renderArrayTrace(state) {
+        if (!state || !Array.isArray(state.before) || !Array.isArray(state.after) ||
+            !state.before.length || state.before.length !== state.after.length || state.after.length > 32) return '';
+        if (![...state.before, ...state.after].every(value => typeof value === 'string' || typeof value === 'number')) return '';
+
+        const { before, after, low, mid, high, sorted_through: sortedThrough, moved_from: from, moved_to: to } = state;
+        const isIndex = index => Number.isInteger(index) && index >= 0 && index < after.length;
+        const moved = isIndex(from) && isIndex(to) && from !== to && before[from] === after[to];
+        const sorted = isIndex(sortedThrough);
+        const search = isIndex(low) && isIndex(mid) && isIndex(high) && low <= mid && mid <= high;
+        const changed = before.some((value, index) => value !== after[index]);
+        if (!changed && !search && !sorted) return '';
+
+        function renderRow(values, label, previous) {
+            const cells = values.map((value, index) => {
+                const markers = [];
+                if (search) {
+                    if (index === low) markers.push('low');
+                    if (index === mid) markers.push('mid');
+                    if (index === high) markers.push('high');
+                }
+                if (moved && index === (previous ? from : to)) markers.push(previous ? 'picked up' : 'inserted');
+                const active = markers.includes('mid') || markers.includes('picked up') || markers.includes('inserted');
+                const style = [
+                    active ? 'trace-active' : '',
+                    search && (index < low || index > high) ? 'trace-excluded' : '',
+                    !previous && sorted && index <= sortedThrough ? 'trace-sorted' : '',
+                    changed && values[index] !== (previous ? after : before)[index] ? 'trace-changed' : ''
+                ].filter(Boolean).join(' ');
+                return `<li class="${style}" data-array-index="${index}" role="button" tabindex="0">
+                    <span class="trace-index">${index}</span>
+                    <strong>${AXIOM.escapeHtml(String(value))}</strong>
+                    ${markers.length ? `<span class="trace-marker">${markers.join(' / ')}</span>` : ''}
+                </li>`;
+            }).join('');
+            return `<div class="trace-row"><h4>${label}</h4><ol aria-label="${label}">${cells}</ol></div>`;
+        }
+
+        return `<section class="array-trace" aria-label="Array at this step">
+            <div class="trace-caption">
+                ${moved ? `<strong>${AXIOM.escapeHtml(String(before[from]))} moves from index ${from} to ${to}</strong>` : ''}
+                ${search ? `<strong>Search range ${low}–${high} · compare index ${mid}</strong>` : ''}
+                ${sorted ? `<span>Sorted prefix after this step: indices 0–${sortedThrough}</span>` : ''}
+            </div>
+            ${changed ? renderRow(before, 'Before', true) : ''}
+            ${renderRow(after, changed ? 'After' : 'Array', false)}
+        </section>`;
     }
 
     async function renderPlaylistStep(simId, index, targetElement = null) {
@@ -277,18 +320,21 @@
         AXIOM.simulation.state[simId] = index;
 
         const stepData = playlist[index];
+        AXIOM.simulation.visible = { index, instruction: stepData.instruction };
+        AXIOM.study?.playlistStep(simId, index, stepData);
         const isLastKnownStep = index === playlist.length - 1;
         const prevDisabled = index === 0 ? 'disabled' : '';
         const isAlgorithmComplete = stepData.is_final === true;
+        const arrayTrace = renderArrayTrace(stepData.array_state);
         
         let nextButtonHtml = '';
         
         if (!isLastKnownStep) {
-            nextButtonHtml = `<button onclick="handleSimNav('${simId}', 'NEXT', this)" class="btn-sim">NEXT ></button>`;
+            nextButtonHtml = `<button onclick="handleSimNav('${simId}', 'NEXT', this)" class="btn-sim">Next</button>`;
         } else if (isAlgorithmComplete) {
-            nextButtonHtml = `<button class="btn-sim" disabled style="opacity: 0.5; cursor: default;">✓ COMPLETE</button>`;
+            nextButtonHtml = `<button class="btn-sim" disabled style="opacity: 0.5; cursor: default;">✓ Complete</button>`;
         } else {
-            nextButtonHtml = `<button onclick="handleSimNav('${simId}', 'GENERATE_MORE', this)" class="btn-sim">GENERATE NEXT >></button>`;
+            nextButtonHtml = `<button onclick="handleSimNav('${simId}', 'GENERATE_MORE', this)" class="btn-sim">Generate more</button>`;
         }
 
         let feedbackHtml = '';
@@ -302,34 +348,35 @@
 
         const htmlContent = `
         <div class="simulation-container" data-sim-id="${simId}" data-step="${index}">
-            <div class="simulation-header" style="border-left: 3px solid #bc13fe; padding-left: 10px; margin-bottom: 5px;">
-                ${marked.parse(stepData.instruction)}
-            </div>
-            
-            <div class="graph-frame" style="position: relative;">
-                <pre><code class="language-mermaid">${AXIOM.escapeHtml(stepData.mermaid)}</code></pre>
-                ${stepData.data_table ? `
-                <div class="graph-data-overlay" data-sim-id="${simId}" data-step="${index}">
-                    <div class="overlay-header">
-                        <div class="overlay-title">📊 STATE</div>
-                        <button class="overlay-toggle-btn" onclick="toggleGraphDataOverlay(this)">◀</button>
-                    </div>
-                    <div class="overlay-content">
-                        ${stepData.data_table}
-                    </div>
-                </div>
-                ` : ''}
-                ${feedbackHtml}
-            </div>
-            
-            <div class="sim-controls" style="display:flex; justify-content:space-between; margin-top:5px;">
+            <nav class="sim-controls" aria-label="Simulation steps">
                 <div>
-                    <button onclick="handleSimNav('${simId}', 'PREV', this)" ${prevDisabled} class="btn-sim">&lt; PREV</button>
-                    <button onclick="handleSimNav('${simId}', 'RESET', this)" class="btn-sim reset-btn">⟲ RESET</button>
+                    <button onclick="handleSimNav('${simId}', 'PREV', this)" ${prevDisabled} class="btn-sim">Previous</button>
+                    <button onclick="handleSimNav('${simId}', 'RESET', this)" class="btn-sim reset-btn">Restart</button>
                 </div>
+                <span class="sim-step-position" aria-live="polite">Step ${index + 1} of ${playlist.length}</span>
                 ${nextButtonHtml}
+            </nav>
+            <div class="simulation-header" style="border-left: 3px solid #bc13fe; padding-left: 10px; margin-bottom: 5px;">
+                ${AXIOM.renderMarkdown(stepData.instruction)}
             </div>
-
+            
+            ${arrayTrace}
+            ${arrayTrace ? '<details class="trace-mermaid"><summary>Mermaid diagram</summary>' : ''}
+                <div class="graph-frame">
+                    <pre><code class="language-mermaid">${AXIOM.escapeHtml(stepData.mermaid)}</code></pre>
+                    ${arrayTrace ? '' : feedbackHtml}
+                </div>
+            ${arrayTrace ? '</details>' : ''}
+            ${arrayTrace && feedbackHtml ? `<div class="trace-feedback">${feedbackHtml}</div>` : ''}
+            ${stepData.data_table ? `
+                <details class="graph-data-overlay trace-state-table" ${arrayTrace ? '' : 'open'}>
+                    <summary class="overlay-header">State table</summary>
+                    <div class="overlay-content">
+                        ${stepData.data_table.trim().startsWith("<") ? AXIOM.sanitizeHtml(stepData.data_table) : AXIOM.renderMarkdown(stepData.data_table)}
+                    </div>
+                </details>
+            ` : ''}
+            
             <div class="step-summary-wrapper">
                 <button class="summary-toggle" onclick="toggleStepSummary(this)">
                     <span class="toggle-icon">▶</span>
@@ -377,7 +424,20 @@
                 }
             }
             
+            const hadSimulation = Boolean(targetElement.querySelector('.simulation-container'));
             targetElement.innerHTML = badgeHtml + htmlContent;
+            for (const cell of targetElement.querySelectorAll('[data-array-index]')) {
+                cell.onclick = () => {
+                    const name = cell.closest('ol').getAttribute('aria-label') + ' · index ' + cell.dataset.arrayIndex;
+                    AXIOM.study.inspect(simId, index, name, stepData);
+                };
+                cell.onkeydown = event => {
+                    if ([' ', 'Enter'].includes(event.key)) { event.preventDefault(); cell.click(); }
+                };
+            }
+            if (hadSimulation || index === 0) {
+                targetElement.querySelector('.sim-controls').scrollIntoView({ behavior: 'instant', block: 'start' });
+            }
             
             // NOW attach click handler to the badge AFTER it's in the DOM
             if (index === 0 && inputDataForBadge) {
@@ -399,14 +459,22 @@
                 }
             }
             
-            // THIS IS THE CRITICAL FIX - pass simId and index!
-            await fixMermaid(targetElement, simId, index);
+            const alternate = targetElement.querySelector('.trace-mermaid');
+            if (alternate) {
+                AXIOM.simulation.validatedSteps.add(`${simId}_${index}`);
+                if (isAlgorithmComplete) AXIOM.api.confirmSimulationComplete(simId);
+                const renderAlternate = () => {
+                    if (!alternate.open) return;
+                    alternate.removeEventListener('toggle', renderAlternate);
+                    fixMermaid(alternate, simId, index);
+                };
+                alternate.addEventListener('toggle', renderAlternate);
+            } else {
+                await fixMermaid(targetElement, simId, index);
+            }
             
             targetElement.style.opacity = '1';
             
-            if (targetElement.closest('.msg.model') === AXIOM.state.lastBotMessageDiv && index === 0) {
-                AXIOM.state.lastBotMessageDiv.scrollIntoView({ behavior: "smooth", block: "start" });
-            }
         }
     }
     

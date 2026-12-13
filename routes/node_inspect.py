@@ -7,6 +7,8 @@ import logging
 
 from flask import Blueprint, jsonify, request
 
+from core.decorators import rate_limit, require_configured_api_key
+
 logger = logging.getLogger(__name__)
 
 node_inspect_bp = Blueprint("node_inspect", __name__)
@@ -70,7 +72,9 @@ Explain what the node "{node_id}" represents in this specific step. Use a {style
     return prompt
 
 
-@node_inspect_bp.route("/node-inspect", methods=["POST", "OPTIONS"])
+@node_inspect_bp.post("/node-inspect")
+@require_configured_api_key
+@rate_limit(max_requests=30)
 def inspect_node():
     """
     Inspect a clicked node with rich context.
@@ -85,9 +89,6 @@ def inspect_node():
     Response: Plain text explanation (markdown formatted)
     """
     try:
-        if request.method == "OPTIONS":
-            return "", 204
-
         data = request.get_json()
 
         if not data:
@@ -109,14 +110,14 @@ def inspect_node():
 
         # Generate response
         try:
-            from core.config import get_genai_client
+            from core.config import get_gemini_model, get_genai_client
 
             client = get_genai_client()
             if not client:
                 logger.error("Gemini client not initialized")
                 return jsonify({"error": "Gemini API not configured"}), 500
 
-            response = client.models.generate_content(model="gemini-2.0-flash", contents=prompt)
+            response = client.models.generate_content(model=get_gemini_model(fast=True), contents=prompt)
             explanation = response.text
 
             logger.info(f"[INSPECT] Node inspection: {node_id} (difficulty: {difficulty})")
@@ -125,8 +126,8 @@ def inspect_node():
 
         except Exception as e:
             logger.exception(f"LLM error during node inspection: {e}")
-            return jsonify({"error": "Failed to generate explanation", "details": str(e)}), 500
+            return jsonify({"error": "Failed to generate explanation", "details": "Check the server logs."}), 500
 
     except Exception as e:
         logger.exception(f"Node inspection error: {e}")
-        return jsonify({"error": "Internal server error", "details": str(e)}), 500
+        return jsonify({"error": "Internal server error", "details": "Check the server logs."}), 500

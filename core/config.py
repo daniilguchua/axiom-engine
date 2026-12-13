@@ -15,6 +15,8 @@ from core.utils import get_api_key
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
+DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
+
 genai_client = None
 api_key = None
 
@@ -30,6 +32,14 @@ def init_api_key():
         logger.error(f"[ERROR] {e}")
         api_key = None
         genai_client = None
+
+
+def get_gemini_model(*, fast: bool = False) -> str:
+    """Select a generation model, with server environment overrides."""
+    default = os.environ.get("GEMINI_MODEL", "").strip() or DEFAULT_GEMINI_MODEL
+    if fast:
+        return os.environ.get("GEMINI_FAST_MODEL", "").strip() or default
+    return default
 
 
 def get_genai_client():

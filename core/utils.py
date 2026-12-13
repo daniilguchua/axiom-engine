@@ -7,8 +7,8 @@ import os
 import re
 from typing import Any
 
-import fitz  # PyMuPDF
 import numpy as np
+import pymupdf
 import requests
 from bs4 import BeautifulSoup
 from langchain_community.vectorstores import FAISS
@@ -20,10 +20,11 @@ logger = logging.getLogger(__name__)
 
 def get_api_key() -> str:
     """Get the Gemini API key from environment with validation."""
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise OSError("GEMINI_API_KEY environment variable not set. Please set it before running the application.")
-    return api_key
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        key = os.environ.get(name, "").strip()
+        if key and key != "your-api-key-here":
+            return key
+    raise OSError("Set GEMINI_API_KEY in .env or the server environment to use Gemini.")
 
 
 def extract_text_from_pdf(stream, filename: str) -> tuple[list[str], list[dict], int]:
@@ -40,7 +41,7 @@ def extract_text_from_pdf(stream, filename: str) -> tuple[list[str], list[dict],
     pages, metas = [], []
     try:
         stream.seek(0)
-        doc = fitz.open(stream=stream.read(), filetype="pdf")
+        doc = pymupdf.open(stream=stream.read(), filetype="pdf")
 
         for i, page in enumerate(doc):
             text = page.get_text()
@@ -99,6 +100,10 @@ def extract_text_from_url(url: str) -> tuple[list[str], list[dict]]:
         return [], []
 
 
+def _gemini_embeddings() -> GoogleGenerativeAIEmbeddings:
+    return GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001", google_api_key=get_api_key())
+
+
 def build_vector_index(
     texts: list[str], metas: list[dict], chunk_size: int = 1000, chunk_overlap: int = 100
 ) -> tuple[Any | None, int]:
@@ -118,8 +123,6 @@ def build_vector_index(
         return None, 0
 
     try:
-        api_key = get_api_key()
-        embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001", google_api_key=api_key)
 
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=chunk_size,
@@ -129,7 +132,7 @@ def build_vector_index(
         )
 
         docs = splitter.create_documents(texts, metadatas=metas)
-        vector_store = FAISS.from_documents(docs, embeddings)
+        vector_store = FAISS.from_documents(docs, _gemini_embeddings())
 
         logger.info(f"[INDEX] Built vector index with {len(docs)} chunks")
         return vector_store, len(docs)
@@ -153,10 +156,7 @@ def get_text_embedding(text: str) -> list[float] | None:
         return None
 
     try:
-        api_key = get_api_key()
-        embeddings = GoogleGenerativeAIEmbeddings(model="models/gemini-embedding-001", google_api_key=api_key)
-        result = embeddings.embed_query(text)
-        return result
+        return _gemini_embeddings().embed_query(text)
 
     except Exception as e:
         logger.error(f"Embedding generation error: {e}")

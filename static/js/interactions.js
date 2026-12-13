@@ -8,160 +8,81 @@
     
     // --- Zoom & Pan ---
     
-    /**
-     * Wait for SVG to have valid dimensions before centering
-     * Uses exponential backoff to detect when SVG is fully painted
-     */
-    async function waitForSvgDimensions(svg, maxRetries = 20) {
-        for (let i = 0; i < maxRetries; i++) {
-            // Check multiple dimension sources
-            const rect = svg.getBoundingClientRect();
-            const hasValidRect = rect.width > 10 && rect.height > 10;
-            const hasValidClient = svg.clientWidth > 10 && svg.clientHeight > 10;
-            
-            if (hasValidRect || hasValidClient) {
-                return { width: rect.width || svg.clientWidth, height: rect.height || svg.clientHeight };
-            }
-            
-            // Exponential backoff: 10ms, 20ms, 40ms, 80ms, 160ms...
-            const delay = Math.min(10 * Math.pow(2, i), 500);
-            await new Promise(resolve => setTimeout(resolve, delay));
-        }
-        
-        // Last resort: try getBBox
-        try {
-            const bbox = svg.getBBox();
-            if (bbox.width > 10 && bbox.height > 10) {
-                return { width: bbox.width, height: bbox.height };
-            }
-        } catch(e) {
-            console.error('[AXIOM:ZOOM] getBBox failed:', e);
-        }
-        
-        console.error('[AXIOM:ZOOM] SVG dimensions never became valid, using defaults');
-        return { width: 800, height: 400 };
-    }
-    
     function setupZoomPan(wrapper, graphDiv) {
-        let scale = 1, panning = false, pointX = 0, pointY = 0, start = { x: 0, y: 0 };
-        
-        // Center the graph immediately when SVG is ready
-        (async () => {
-            const svg = graphDiv.querySelector('svg');
-            if (!svg) {
-                console.warn('[AXIOM:ZOOM] No SVG found in graphDiv, revealing anyway');
-                graphDiv.style.opacity = '1';
-                if (graphDiv.dataset.safetyTimer) {
-                    clearTimeout(Number(graphDiv.dataset.safetyTimer));
-                }
-                return;
-            }
-            
-            const dimensions = await waitForSvgDimensions(svg);
-            
-            // Use requestAnimationFrame to ensure layout is complete
-            requestAnimationFrame(() => {
-                try {
-                    const wrapperRect = wrapper.getBoundingClientRect();
-                    const svgWidth = dimensions.width;
-                    const svgHeight = dimensions.height;
+        const svg = graphDiv.querySelector('svg');
+        if (!svg) return;
 
-                    // Read actual CSS padding (responsive: 12px default via --graph-internal-padding)
-                    const wrapperStyle = getComputedStyle(wrapper);
-                    const padLeft = parseFloat(wrapperStyle.paddingLeft) || 0;
-                    const padTop = parseFloat(wrapperStyle.paddingTop) || 0;
-                    const padRight = parseFloat(wrapperStyle.paddingRight) || 0;
-                    const padBottom = parseFloat(wrapperStyle.paddingBottom) || 0;
+        let scale = 1, pointX = 0, pointY = 0, panning = false;
+        let start = { x: 0, y: 0 };
 
-                    // Content area = wrapper minus padding (graphDiv lives here)
-                    const contentWidth = wrapperRect.width - padLeft - padRight;
-                    const contentHeight = wrapperRect.height - padTop - padBottom;
+        function applyTransform() {
+            graphDiv.style.transform = `translate(${pointX}px, ${pointY}px) scale(${scale})`;
+        }
 
-                    // Extra breathing room beyond CSS padding so graph doesn't touch edges
-                    const breathingRoom = 20;
-                    const availWidth = contentWidth - (breathingRoom * 2);
-                    const availHeight = contentHeight - (breathingRoom * 2);
+        function fitDiagram() {
+            if (!wrapper.clientWidth || !wrapper.clientHeight) return;
+            const bounds = svg.getBBox();
+            const viewBox = svg.viewBox.baseVal;
+            const width = bounds.width || viewBox.width;
+            const height = bounds.height || viewBox.height;
+            if (!width || !height) return;
 
-                    const scaleX = availWidth / svgWidth;
-                    const scaleY = availHeight / svgHeight;
+            const padding = 12;
+            svg.setAttribute('viewBox', `${(bounds.width ? bounds.x : viewBox.x) - padding} ${(bounds.height ? bounds.y : viewBox.y) - padding} ${width + 2 * padding} ${height + 2 * padding}`);
+            svg.style.setProperty('width', `${width + 2 * padding}px`, 'important');
+            svg.style.setProperty('height', `${height + 2 * padding}px`, 'important');
 
-                    // Use smaller scale to fit both dimensions
-                    scale = Math.min(scaleX, scaleY);
+            const inset = 12;
+            const toolbar = wrapper.querySelector('.hud-overlay')?.offsetHeight || 0;
+            const availableHeight = Math.max(1, wrapper.clientHeight - toolbar - 3 * inset);
+            scale = Math.min(
+                Math.max(1, wrapper.clientWidth - 2 * inset) / (width + 2 * padding),
+                availableHeight / (height + 2 * padding),
+                1.5
+            );
+            pointX = (wrapper.clientWidth - (width + 2 * padding) * scale) / 2;
+            pointY = inset + toolbar + (availableHeight - (height + 2 * padding) * scale) / 2;
 
-                    // Constrain to 10%-150% (low min allows wide LR diagrams to fit)
-                    scale = Math.max(0.1, Math.min(1.5, scale));
+            applyTransform();
+            graphDiv.style.opacity = '1';
+            clearTimeout(Number(graphDiv.dataset.safetyTimer));
+        }
 
-                    // Detect content offset within SVG viewBox (Mermaid often adds asymmetric padding)
-                    let contentCorrectionX = 0;
-                    let contentCorrectionY = 0;
-                    try {
-                        const bbox = svg.getBBox();
-                        const vb = svg.viewBox?.baseVal;
-                        if (vb && vb.width > 0 && vb.height > 0) {
-                            const contentCenterX = bbox.x + bbox.width / 2;
-                            const contentCenterY = bbox.y + bbox.height / 2;
-                            const viewBoxCenterX = vb.x + vb.width / 2;
-                            const viewBoxCenterY = vb.y + vb.height / 2;
+        fitDiagram();
+        const resize = new ResizeObserver(() => {
+            if (wrapper.isConnected) fitDiagram();
+            else resize.disconnect();
+        });
+        resize.observe(wrapper);
 
-                            const svgToPixelX = svgWidth / vb.width;
-                            const svgToPixelY = svgHeight / vb.height;
-                            contentCorrectionX = (contentCenterX - viewBoxCenterX) * svgToPixelX;
-                            contentCorrectionY = (contentCenterY - viewBoxCenterY) * svgToPixelY;
-                        }
-                    } catch (e) {
-                        // getBBox can fail on unrendered SVGs — skip correction
-                    }
+        function zoomAt(x, y, factor) {
+            const next = Math.max(0.1, Math.min(3, scale * factor));
+            pointX = x - (x - pointX) * (next / scale);
+            pointY = y - (y - pointY) * (next / scale);
+            scale = next;
+            applyTransform();
+        }
 
-                    // Calculate centered position, correcting for content offset within SVG
-                    const scaledWidth = svgWidth * scale;
-                    const scaledHeight = svgHeight * scale;
-                    pointX = (wrapperRect.width - scaledWidth) / 2 - padLeft - contentCorrectionX * scale;
-                    pointY = (wrapperRect.height - scaledHeight) / 2 - padTop - contentCorrectionY * scale;
-
-                    // Apply transform and reveal (graph starts at opacity 0)
-                    graphDiv.style.transformOrigin = '0 0';
-                    graphDiv.style.transform = `translate(${pointX}px, ${pointY}px) scale(${scale})`;
-                    graphDiv.style.opacity = '1';
-                } catch (err) {
-                    console.error('[AXIOM:ZOOM] Centering failed, revealing anyway:', err);
-                    graphDiv.style.opacity = '1';
-                }
-
-                // Cancel safety timer since we've revealed
-                if (graphDiv.dataset.safetyTimer) {
-                    clearTimeout(Number(graphDiv.dataset.safetyTimer));
-                }
-            });
-        })();
-        
         wrapper.addEventListener('wheel', (e) => {
+            if (!e.ctrlKey && !e.metaKey) return;
             e.preventDefault();
             
-            const delta = e.deltaY > 0 ? 0.9 : 1.1;
-            const newScale = scale * delta;
-            
-            // Enforce 10%-300% limits (min matches initial fit constraint)
-            if (newScale < 0.35 || newScale > 3) {
-                return; // Don't zoom beyond limits
-            }
-            
-            // Zoom toward mouse position
             const rect = wrapper.getBoundingClientRect();
-            const mouseX = e.clientX - rect.left;
-            const mouseY = e.clientY - rect.top;
-            
-            // Calculate new position to zoom toward mouse
-            const prevScale = scale;
-            scale = newScale;
-            
-            pointX = mouseX - (mouseX - pointX) * (scale / prevScale);
-            pointY = mouseY - (mouseY - pointY) * (scale / prevScale);
-            
-            graphDiv.style.transform = `translate(${pointX}px, ${pointY}px) scale(${scale})`;
+            zoomAt(e.clientX - rect.left, e.clientY - rect.top, e.deltaY > 0 ? 0.9 : 1.1);
+        }, { passive: false });
+
+        wrapper.querySelectorAll('[data-zoom]').forEach(button => {
+            button.addEventListener('click', () => {
+                if (button.dataset.zoom === 'fit') {
+                    fitDiagram();
+                } else {
+                    zoomAt(wrapper.clientWidth / 2, wrapper.clientHeight / 2, button.dataset.zoom === 'in' ? 1.2 : 1 / 1.2);
+                }
+            });
         });
-        
+
         wrapper.addEventListener('mousedown', (e) => {
-            if (e.target.closest('.node') || e.target.closest('.explanation-hud')) return;
+            if (e.button !== 0 || e.target.closest('.node, .explanation-hud, button, a')) return;
             e.preventDefault();
             start = { x: e.clientX - pointX, y: e.clientY - pointY };
             panning = true;
@@ -192,6 +113,11 @@
     function setupNodeClicks(svg, wrapper) {
         svg.querySelectorAll('.node').forEach(node => {
             node.style.cursor = "pointer";
+            node.setAttribute('tabindex', '0');
+            node.setAttribute('role', 'button');
+            node.onkeydown = e => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); node.onclick(e); }
+            };
             node.onclick = (e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -202,10 +128,8 @@
                 // Add highlight to clicked node
                 node.classList.add('node-inspecting');
                 
-                const rawId = node.id;
-                const idParts = rawId.split('-');
-                let cleanId = idParts.find(p => isNaN(p) && p !== 'flowchart' && p !== 'graph' && p.length > 1);
-                if (!cleanId) cleanId = node.textContent.trim();
+                const id = node.getAttribute('data-id') || node.id.replace(/^flowchart-(.+)-\d+$/, '$1');
+                const cleanId = id.startsWith('CMD_') ? id : (node.textContent.trim() || id).slice(0,160);
                 window.mermaidNodeClick(cleanId, wrapper);
             };
         });
@@ -256,18 +180,7 @@
             if (svg) {
                 svg.style.width = "100%";
                 svg.style.height = "100%";
-                svg.querySelectorAll('.node').forEach(node => {
-                    node.style.cursor = "pointer";
-                    node.onclick = (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        const rawId = node.id;
-                        const idParts = rawId.split('-');
-                        let cleanId = idParts.find(p => isNaN(p) && p !== 'flowchart' && p.length > 1);
-                        if (!cleanId) cleanId = node.textContent.trim();
-                        window.mermaidNodeClick(cleanId, wrapperElement);
-                    };
-                });
+                setupNodeClicks(svg, wrapperElement);
             }
         }, 200);
     }

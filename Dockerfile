@@ -17,6 +17,7 @@ COPY . .
 RUN useradd --create-home axiom && chown -R axiom:axiom /app
 USER axiom
 
+ENV HOST=0.0.0.0
 EXPOSE 5000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

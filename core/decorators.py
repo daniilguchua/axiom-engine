@@ -8,26 +8,6 @@ from functools import wraps
 from flask import g, jsonify, request
 
 
-def require_api_key(api_key):
-    """
-    Factory that creates a decorator to ensure API key is configured.
-
-    Args:
-        api_key: The API key to check (passed from config)
-    """
-
-    def decorator(f):
-        @wraps(f)
-        def decorated(*args, **kwargs):
-            if not api_key:
-                return jsonify({"error": "Server misconfigured: GEMINI_API_KEY not set"}), 503
-            return f(*args, **kwargs)
-
-        return decorated
-
-    return decorator
-
-
 def require_configured_api_key(f):
     """
     Simplified decorator that checks if API key is configured.
@@ -39,7 +19,7 @@ def require_configured_api_key(f):
         from core.config import get_configured_api_key
 
         if not get_configured_api_key():
-            return jsonify({"error": "Server misconfigured: GEMINI_API_KEY not set"}), 503
+            return jsonify({"error": "Set GEMINI_API_KEY in the server .env file and restart Axiom."}), 503
         return f(*args, **kwargs)
 
     return decorated

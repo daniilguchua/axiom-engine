@@ -102,8 +102,8 @@ class TestFileValidation:
 class TestPDFExtraction:
     """Test PDF extraction functionality."""
 
-    @patch("core.utils.fitz.open")
-    def test_extract_text_from_pdf_success(self, mock_fitz_open):
+    @patch("core.utils.pymupdf.open")
+    def test_extract_text_from_pdf_success(self, mock_pdf_open):
         """Test successful PDF text extraction."""
         from core.utils import extract_text_from_pdf
 
@@ -114,7 +114,7 @@ class TestPDFExtraction:
         mock_doc = MagicMock()
         mock_doc.__iter__.return_value = iter([mock_page])
         mock_doc.__len__.return_value = 1
-        mock_fitz_open.return_value = mock_doc
+        mock_pdf_open.return_value = mock_doc
 
         stream = io.BytesIO(b"fake pdf content")
         pages, metas, count = extract_text_from_pdf(stream, "test.pdf")
@@ -124,8 +124,8 @@ class TestPDFExtraction:
         assert isinstance(pages, list)
         assert isinstance(metas, list)
 
-    @patch("core.utils.fitz.open")
-    def test_extract_text_from_pdf_empty_pages(self, mock_fitz_open):
+    @patch("core.utils.pymupdf.open")
+    def test_extract_text_from_pdf_empty_pages(self, mock_pdf_open):
         """Test handling of PDFs with empty pages."""
         from core.utils import extract_text_from_pdf
 
@@ -136,7 +136,7 @@ class TestPDFExtraction:
         mock_doc = MagicMock()
         mock_doc.__iter__.return_value = iter([mock_page])
         mock_doc.__len__.return_value = 1
-        mock_fitz_open.return_value = mock_doc
+        mock_pdf_open.return_value = mock_doc
 
         stream = io.BytesIO(b"fake pdf")
         pages, metas, count = extract_text_from_pdf(stream, "test.pdf")
@@ -153,7 +153,7 @@ class TestPDFExtraction:
         # Invalid PDF stream
         stream = io.BytesIO(b"not a valid pdf")
 
-        with patch("core.utils.fitz.open", side_effect=Exception("Invalid PDF")):
+        with patch("core.utils.pymupdf.open", side_effect=Exception("Invalid PDF")):
             pages, metas, count = extract_text_from_pdf(stream, "test.pdf")
 
             # Should return empty on error

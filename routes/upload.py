@@ -8,6 +8,7 @@ from flask import Blueprint, g, jsonify, request
 
 from core.config import get_session_manager
 from core.decorators import require_configured_api_key, validate_session
+from core.pdf_lessons import CourseDocument
 from core.utils import InputValidator, build_vector_index, extract_text_from_pdf
 
 logger = logging.getLogger(__name__)
@@ -58,20 +59,37 @@ def upload():
         texts, metas, page_count = extract_text_from_pdf(file.stream, safe_filename)
 
         if not texts:
-            return jsonify({"error": "PDF is empty or unreadable"}), 400
+            return jsonify(
+                {"error": "No readable text found. Choose a PDF with selectable text, or run OCR on a scanned copy."}
+            ), 400
 
         # Build vector index
+        vector_store, chunk_count = build_vector_index(texts, metas)
+        if vector_store is None:
+            return jsonify(
+                {"error": "Gemini could not index the PDF. Check the server key, model access, or quota."}
+            ), 502
+
+        document = CourseDocument(texts, metas, vector_store)
+        user_db.update(current_sim_data=[], current_step_index=0, simulation_active=False, document=document)
         user_db["full_text"] = " ".join(texts)
-        user_db["vector_store"], chunk_count = build_vector_index(texts, metas)
+        user_db["vector_store"] = vector_store
         user_db["filename"] = safe_filename
         user_db["chat_history"] = []
 
-        logger.info(f"[UPLOAD] {safe_filename}: {page_count} pages, {chunk_count} chunks")
+        logger.info("[UPLOAD] Indexed %d pages, %d chunks", page_count, chunk_count)
 
         return jsonify(
-            {"filename": safe_filename, "pages": page_count, "chunks": chunk_count, "session_id": session_id}
+            {
+                "filename": safe_filename,
+                "pages": page_count,
+                "chunks": chunk_count,
+                "session_id": session_id,
+                "document_id": document.uid,
+                "readable_pages": list(document.pages),
+            }
         ), 200
 
-    except Exception as e:
+    except Exception:
         logger.exception(f"Upload failed for {safe_filename}")
-        return jsonify({"error": f"Processing failed: {str(e)}"}), 500
+        return jsonify({"error": "PDF processing failed. Check the server logs."}), 500

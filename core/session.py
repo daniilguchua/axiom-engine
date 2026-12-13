@@ -19,6 +19,7 @@ class Session:
 
     vector_store: Any = None
     filename: str | None = None
+    document: Any = None
     chat_history: list = field(default_factory=list)
     full_text: str = ""
     simulation_active: bool = False

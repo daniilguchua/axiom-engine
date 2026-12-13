@@ -4,7 +4,7 @@ Session management endpoints.
 
 import logging
 
-from flask import Blueprint, g, jsonify
+from flask import Blueprint, g, jsonify, request
 
 from core.config import get_session_manager
 from core.decorators import validate_session
@@ -22,7 +22,10 @@ def reset_endpoint():
     session_manager = get_session_manager()
 
     try:
-        success = session_manager.reset_session(session_id)
+        if (request.get_json(silent=True) or {}).get("forget_document") is True:
+            success = session_manager.nuclear_wipe(session_id)
+        else:
+            success = session_manager.reset_session(session_id)
 
         if success:
             logger.info(f"[RESET] Session reset: {session_id[:16]}...")

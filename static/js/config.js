@@ -12,7 +12,7 @@ AXIOM.API_URL = window.location.origin;
 
 // --- Session State ---
 
-AXIOM.currentSessionId = 'user_' + Date.now();
+AXIOM.currentSessionId = 'user_' + crypto.randomUUID();
 
 // --- Application State ---
 
@@ -110,9 +110,30 @@ class PROCESS active;`;
 
 // --- Mermaid Initialization ---
 
-mermaid.initialize({
+// Guided lessons draw their own controls. Load Mermaid only for generated diagrams.
+let diagramLibrary;
+AXIOM.loadDiagrams = function() {
+    if (diagramLibrary) return diagramLibrary;
+    diagramLibrary = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        const version = new URLSearchParams(location.search).get('mermaid') === '12.4.1' ? '12.4.1' : '12.3.0';
+        script.src = 'https://cdn.jsdelivr.net/npm/mermaid@' + version + '/dist/mermaid.min.js';
+        script.onload = () => {
+            window.mermaid.initialize(AXIOM.diagramTheme);
+            resolve();
+        };
+        script.onerror = () => {
+            diagramLibrary = null;
+            reject(new Error('Unable to load the diagram library.'));
+        };
+        document.head.append(script);
+    });
+    return diagramLibrary;
+};
+
+AXIOM.diagramTheme = {
     startOnLoad: false,
-    securityLevel: 'loose',
+    securityLevel: 'strict',
     theme: 'base',
     themeVariables: {
         background: 'transparent',
@@ -141,7 +162,7 @@ mermaid.initialize({
         },
         wrappingWidth: 300
     }
-});
+};
 
 // --- Dom Element References (Populated by Main.js) ---
 
@@ -165,3 +186,13 @@ AXIOM.delay = function(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 };
 
+
+// Markdown can contain HTML from chat input, documents, or the model.
+AXIOM.renderMarkdown = function(text) {
+    if (!window.marked || !window.DOMPurify) return AXIOM.escapeHtml(text);
+    return AXIOM.sanitizeHtml(marked.parse(text));
+};
+
+AXIOM.sanitizeHtml = function(html) {
+    return window.DOMPurify ? DOMPurify.sanitize(html) : AXIOM.escapeHtml(html);
+};

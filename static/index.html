@@ -3,84 +3,78 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AXIOM // ENGINE 1.4</title>
-
-    <script src="https://cdn.jsdelivr.net/npm/mermaid@11.3.0/dist/mermaid.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js"></script>
-    
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-okaidia.min.css" rel="stylesheet" />
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-    
+    <title>Axiom Engine · Interactive algorithm lessons</title>
+    <meta name="theme-color" content="#0b0b12">
+    <script async src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script async src="https://cdn.jsdelivr.net/npm/dompurify@3.4.17/dist/purify.min.js"></script>
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-okaidia.min.css">
+    <script async src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js" onload="const js=document.createElement('script');js.src='https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js';document.head.append(js)"></script>
+    <link media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
     <!-- AXIOM Modular CSS -->
     <link rel="stylesheet" href="css/base.css">
     <link rel="stylesheet" href="css/layout.css">
     <link rel="stylesheet" href="css/components.css">
     <link rel="stylesheet" href="css/graphs.css">
     <link rel="stylesheet" href="css/messages.css">
+    <link rel="stylesheet" href="css/lessons.css">
+    <link rel="stylesheet" href="css/depth.css">
+    <link rel="stylesheet" href="css/pdf-lessons.css">
 </head>
 
 <body>
-    <canvas id="neural-canvas"></canvas>
-
     <div id="app-container">
         <header>
-            <div class="brand">
-                AXIOM <span>//</span> ENGINE
-            </div>
+            <button type="button" data-do="home" class="study-brand" aria-label="Axiom Engine home">
+                <svg aria-hidden="true" viewBox="0 0 36 36" width="32" height="32" fill="none">
+                    <path d="M4 29L18 5L32 29H23L18 20L13 29H4Z" stroke="#b39aff" stroke-width="3.2" stroke-linejoin="round"/>
+                    <circle cx="18" cy="5" r="4" fill="#ded3ff"/><circle cx="4" cy="29" r="3.7" fill="#8ef1df"/><circle cx="32" cy="29" r="3.7" fill="#b39aff"/>
+                </svg>
+                AXIOM <span>//</span> <small>ENGINE</small>
+            </button>
             <div class="header-right">
-                <button id="btn-disconnect">END SESSION</button>
-                <div class="status-badge">
-                    <div class="status-dot" id="status-dot"></div>
-                    <span id="status-text">SYSTEM IDLE</span>
-                </div>
+                <button class="study-action" data-do="history"><i data-icon="history"></i>Recent lessons</button>
+                <button class="study-action new-study" data-do="new"><i data-icon="plus"></i>New lesson</button>
+                <button id="btn-disconnect">End session</button>
+                <div hidden><div id="status-dot"></div><span id="status-text"></span></div>
             </div>
         </header>
-
-        <div id="lobby-panel">
-            <div class="lobby-content">
-            
-                <!-- HERO TAGLINE -->
-                <div class="hero-tagline">
-                    <h1>See Algorithms <span>Think</span></h1>
-                    <p>Interactive algorithm visualization engine powered by AI. Transform complex concepts into <span class="highlight">step-by-step simulations</span> you can explore.</p>
+        <main id="pdf-studio" hidden aria-label="PDF lesson"></main>
+        <dialog id="pdf-dialog" aria-labelledby="pdf-heading"></dialog>
+        <main id="lobby-panel">
+            <section id="welcome">
+                <h1>See Algorithms <em>Think</em></h1>
+                <p>Ask a question. Move through the steps. See why each one works.</p>
+                <div id="study-prompt">
+                    <button id="lobby-enhance-btn" aria-label="Refine question with AI" title="Refine question with AI"><i data-icon="spark"></i></button>
+                    <input type="text" id="lobby-input" placeholder="Why does Dijkstra’s algorithm choose this path?" aria-label="Ask about an algorithm or concept" maxlength="1200" autocomplete="off">
+                    <button class="study-primary" id="lobby-btn">Show me <i data-icon="arrow"></i></button>
                 </div>
-                
-                <!-- SECTION LABEL -->
-                <div class="construct-header">
-                    <span>Choose Your Path</span>
+                <div class="study-links">
+                    <button id="card-sim"><i data-icon="book"></i>Browse examples</button>
+                    <button id="card-context"><i data-icon="clip"></i>Study a PDF</button>
+                    <label><i data-icon="level"></i><select id="study-level" aria-label="Teaching level"><option value="explorer">Explorer</option><option value="engineer">Engineer</option><option value="architect">Architect</option></select></label>
+                    <input type="file" id="file-upload" accept=".pdf" hidden>
+                    <span id="spin-pdf" role="status" style="display:none">Reading your PDF…</span>
                 </div>
-                
-                <!-- FEATURE CARDS -->
-                <div class="cards-row">
-                    <div class="tech-card" id="card-sim">
-                        <div class="tech-icon">⚡</div>
-                        <div class="tech-content">
-                            <div class="tech-title">Start Simulation</div>
-                            <div class="tech-desc">Type any algorithm or concept. Watch it come alive with interactive visualizations.</div>
-                        </div>
-                    </div>
-                    <div class="tech-card" id="card-context">
-                        <div class="tech-icon">📄</div>
-                        <div class="tech-content">
-                            <div class="tech-title">Load Context</div>
-                            <div class="tech-desc">Upload a PDF to analyze. Ask questions with document-aware responses.</div>
-                        </div>
-                        <input type="file" id="file-upload" accept=".pdf" style="display:none;">
-                        <div class="spinner-overlay" id="spin-pdf" style="display:none;">
-                            <div class="spin-ring"></div>
-                            <span>PROCESSING</span>
-                        </div>
-                    </div>
+                <div id="resume-study"></div>
+            </section>
+            <section id="learn" aria-label="Guided lessons">
+                <div id="study-toolbar"></div>
+                <div id="guided-depth" hidden></div>
+                <div id="study-grid">
+                    <section id="stage" aria-label="Lesson diagram">
+                        <div id="diagram"></div>
+                        <div id="playback"></div>
+                    </section>
+                    <div id="guide"></div>
                 </div>
-                
-                <!-- QUICK PRESETS BACKDROP -->
-                <div id="presets-backdrop"></div>
-
-                <!-- QUICK PRESETS (hidden by default via CSS, revealed on card-sim click) -->
+                <div id="study-more"></div>
+            </section>
+            <footer class="study-footer">Built by Daniil Guchua</footer>
+        </main>
+        <dialog id="study-dialog" aria-labelledby="dialog-heading"></dialog>
+        <div role="status" id="study-notice"></div>
+        <div id="presets-backdrop"></div>
                 <div id="quick-presets">
                     <div class="presets-header">
                         <div class="presets-title">⚡ Algorithm Library</div>
@@ -440,23 +434,6 @@
                     </div><!-- /.presets-content -->
                 </div><!-- /#quick-presets -->
 
-                <div class="lobby-search-wrapper">
-                    <button id="lobby-enhance-btn" title="Enhance prompt with AI">✨</button>
-                    <input type="text" id="lobby-input" placeholder="Describe an algorithm, concept, or process to visualize..." autocomplete="off">
-                    <button id="lobby-btn">GENERATE →</button>
-                </div>
-
-                <div class="lobby-footer">
-                    <span>Built by Daniil</span>
-                    <div class="footer-links">
-                        <a href="#" target="_blank">GitHub</a>
-                        <a href="#" target="_blank">LinkedIn</a>
-                    </div>
-                </div>
-
-            </div>
-        </div>
-
         <div id="chat-panel">
             <div id="chat-history"></div>
             
@@ -622,12 +599,17 @@
     <script src="js/api.js"></script>
     <script src="js/sanitizer.js"></script>
     <script src="js/repair.js"></script>
-    <script src="neural-bg.js"></script> 
+
     <script src="js/renderer.js"></script>
     <script src="js/controllers.js"></script>
     <script src="js/ui.js"></script>
     <script src="js/interactions.js"></script>
     <script src="js/difficulty.js"></script>
     <script src="js/main.js"></script>
+    <script src="js/study-store.js"></script>
+    <script src="js/lesson-views.js"></script>
+    <script src="js/depth.js"></script>
+    <script src="js/lessons.js"></script>
+    <script src="js/pdf-lessons.js"></script>
 </body>
 </html>

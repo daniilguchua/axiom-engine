@@ -9,7 +9,9 @@ import logging
 import os
 import time
 import uuid
+from pathlib import Path
 
+from dotenv import load_dotenv
 from flask import Flask, g, jsonify, request, send_from_directory
 from flask_cors import CORS
 
@@ -18,6 +20,8 @@ from routes import register_routes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
+
+load_dotenv(Path(__file__).with_name(".env"))
 
 app = Flask(__name__, static_folder="static", static_url_path="")
 app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024  # 16 MB upload limit
@@ -82,6 +86,6 @@ def internal_error(e):
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
-    debug = os.environ.get("FLASK_DEBUG", "true").lower() == "true"
+    debug = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
 
-    app.run(host="0.0.0.0", port=port, debug=debug, use_reloader=debug, threaded=True)
+    app.run(host=os.environ.get("HOST", "127.0.0.1"), port=port, debug=debug, threaded=True)

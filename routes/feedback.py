@@ -32,6 +32,9 @@ def vote():
     cache_manager = get_cache_manager()
     user_db = session_manager.get_session(session_id)
 
+    if user_db.get("vector_store"):
+        return jsonify(status="private")
+
     # Find the original prompt
     last_user_msg = "Unknown"
     for msg in reversed(user_db["chat_history"]):
@@ -114,21 +117,21 @@ Use the COSTARA method to enhance this question: "{msg}".
 """
 
     try:
-        from core.config import get_genai_client
+        from core.config import get_gemini_model, get_genai_client
 
         client = get_genai_client()
         if not client:
             logger.error("Gemini client not initialized")
             return jsonify({"error": "Gemini API not configured"}), 500
 
-        response = client.models.generate_content(model="gemini-2.5-flash", contents=meta_prompt)
+        response = client.models.generate_content(model=get_gemini_model(fast=True), contents=meta_prompt)
         clean_text = response.text.strip().replace("```markdown", "").replace("```", "").strip()
 
         return jsonify({"enhanced_prompt": clean_text})
 
     except Exception as e:
         logger.error(f"Enhancement failed: {e}")
-        return jsonify({"error": str(e)}), 500
+        return jsonify({"error": "Gemini could not enhance the prompt. Check the server logs."}), 502
 
 
 @feedback_bp.route("/log-graph", methods=["POST"])
@@ -139,6 +142,9 @@ def log_graph():
     Called by client after any successful mermaid render.
     """
     data = request.get_json()
+
+    if get_session_manager().get_session(g.session_id).get("vector_store"):
+        return jsonify(status="private")
 
     mermaid_code = data.get("mermaid_code", "")
     context = data.get("context", "")

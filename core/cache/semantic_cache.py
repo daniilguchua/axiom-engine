@@ -35,7 +35,7 @@ class SemanticCache:
         self.db = database
         logger.info("[INIT] SemanticCache initialized (similarity threshold: %.2f)", self.SIMILARITY_THRESHOLD)
 
-    def get_cached_simulation(self, prompt: str, difficulty: str) -> dict | None:
+    def get_cached_simulation(self, prompt: str, difficulty: str, *, exact_only: bool = False) -> dict | None:
         """
         Retrieve cached simulation using semantic similarity.
 
@@ -58,6 +58,9 @@ class SemanticCache:
         if exact_result:
             logger.info(f"[HIT] Cache HIT (exact match) for '{prompt[:50]}...' (difficulty={difficulty})")
             return exact_result
+
+        if exact_only:
+            return None
 
         # --- Step 2: Semantic similarity search ---
         similar_result = self._semantic_similarity_search(prompt, difficulty)

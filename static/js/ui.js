@@ -20,10 +20,10 @@
         if (role === 'model') {
             content.innerHTML = `
                 <div class="msg-header"><span>AXIOM // SYSTEM</span></div>
-                <div class="msg-body"><span class="stream-text">${marked.parse(text)}</span></div>
+                <div class="msg-body"><span class="stream-text">${AXIOM.renderMarkdown(text)}</span></div>
             `;
         } else {
-            content.innerHTML = marked.parse(text);
+            content.innerHTML = AXIOM.renderMarkdown(text);
         }
         
         div.appendChild(content);
@@ -102,6 +102,7 @@
     function activateChatMode(initialMsg) {
         const { lobbyPanel, container, disconnectBtn, chatPanel, statusText, statusDot } = AXIOM.elements;
         
+        AXIOM.study?.leave();
         AXIOM.state.appMode = 'CHAT';
         lobbyPanel.style.opacity = '0';
         lobbyPanel.style.transform = 'scale(0.98)';
@@ -143,13 +144,21 @@
                 statusText, statusDot, lobbyInput } = AXIOM.elements;
         
         // 1. VISUAL: Reset the UI State
+        AXIOM.study?.endPlaylist();
+        AXIOM.simulation.visible = undefined;
+        AXIOM.simulation.activeSimId = null;
         AXIOM.state.appMode = 'LOBBY';
         AXIOM.state.isProcessing = false;
         AXIOM.state.lastBotMessageDiv = null;
         if (lobbyInput) lobbyInput.value = '';
         
         // 2. BACKEND: Kill the session
-        AXIOM.api.resetSession();
+        AXIOM.api.resetSession(true);
+        AXIOM.currentSessionId = 'user_' + crypto.randomUUID();
+        AXIOM.state.documentLoaded = false;
+        AXIOM.state.documentName = null;
+        document.getElementById('doc-badge').style.display = 'none';
+        document.getElementById('file-upload').value = '';
 
         // 3. ANIMATION: Transition back to Lobby
         chatPanel.style.opacity = '0';
@@ -181,8 +190,9 @@
             return;
         }
         
-        const val = AXIOM.elements.lobbyInput.value;
+        const val = AXIOM.elements.lobbyInput.value.trim();
         if (!val) return;
+        if (AXIOM.study?.launch(val)) return;
         
         // Clear lobby input and transition to chat mode
         // User can select difficulty using the selector bar before sending
@@ -193,7 +203,7 @@
             AXIOM.elements.userInput.value = val;
             // Use current difficulty from selector bar (no modal)
             if (typeof AXIOM.sendMessageWithDifficulty === 'function') {
-                AXIOM.sendMessageWithDifficulty(val, AXIOM.difficulty.current);
+                AXIOM.sendMessageWithDifficulty(val, AXIOM.difficulty.current, true);
             } else {
                 AXIOM.sendMessage(val, true);
             }

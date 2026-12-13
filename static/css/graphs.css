@@ -10,8 +10,8 @@
 :root {
     /* Response/mobile-first defaults */
     --graph-side-padding: 16px;
-    --graph-min-height: 550px;
-    --graph-max-height: 85vh;
+    --graph-min-height: 230px;
+    --graph-max-height: 460px;
     --graph-top-margin: 16px;
     --graph-bottom-margin: 16px;
     --graph-internal-padding: 12px;
@@ -65,20 +65,24 @@
 .sim-controls {
     position: relative !important;
     display: flex;
-    justify-content: center;
+    justify-content: space-between;
     align-items: center;
     gap: 8px;
-    width: fit-content;
-    z-index: 10;
-    left: 50%;
-    transform: translateX(-50%);
-    margin-top: 24px !important;
-    margin-bottom: 28px !important;
+    width: 100%;
+    scroll-margin-top: 12px;
+    flex-wrap: wrap;
+    margin: 0;
+
     padding: 6px 8px;
     background: var(--bg-elevated);
     border: 1px solid var(--border-subtle);
     border-radius: 100px;
     box-shadow: var(--shadow-md);
+}
+
+.sim-step-position {
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
 }
 
 .btn-sim {
@@ -114,9 +118,8 @@
    2. CINEMATIC GRAPH FRAME
    ========================================= */
 .graph-frame {
-    /* THE BREAKOUT: 115% + responsive side padding */
-    width: calc(120% + (var(--graph-side-padding) * 2)) !important;
-    margin-left: calc(-10% - var(--graph-side-padding)) !important;
+    width: 100%;
+    margin-inline: auto;
     padding-left: var(--graph-side-padding);
     padding-right: var(--graph-side-padding);
     
@@ -150,7 +153,7 @@
 /* CRITICAL: "Perfect Fit" alignment container - works with JS */
 .mermaid-wrapper {
     width: 100% !important;
-    height: clamp(var(--graph-min-height), 70vh, var(--graph-max-height)) !important;
+    height: clamp(var(--graph-min-height), 45dvh, var(--graph-max-height)) !important;
     position: relative;
     overflow: visible !important;
     background: transparent !important;
@@ -205,6 +208,21 @@
     pointer-events: none;
 }
 
+.graph-zoom {
+    display: flex;
+    gap: 4px;
+}
+
+.graph-zoom button {
+    padding: 5px 9px;
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border: 1px solid var(--border-muted);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    pointer-events: auto;
+}
+
 .hud-text {
     font-family: var(--font-mono);
     font-size: 10px;
@@ -255,10 +273,8 @@
 
 /* === GRAPH DATA OVERLAY (Right-side panel) === */
 .graph-data-overlay {
-    position: absolute;
-    top: 16px;
-    right: 16px;
-    width: 260px;
+    position: relative;
+    width: 100%;
     background: rgba(8, 8, 12, 0.92);
     border: 1px solid rgba(52, 211, 153, 0.3);
     border-radius: 8px;
@@ -268,7 +284,6 @@
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
     display: flex;
     flex-direction: column;
-    max-height: 600px;
     overflow: hidden;
 }
 
@@ -304,7 +319,6 @@
     align-items: center;
     padding: 10px 12px;
     border-bottom: 1px solid rgba(52, 211, 153, 0.2);
-    cursor: move;
     user-select: none;
     background: linear-gradient(135deg, rgba(52, 211, 153, 0.08), rgba(52, 211, 153, 0.04));
     transition: padding 0.4s ease-in-out, justify-content 0.4s ease-in-out, border 0.4s ease-in-out, height 0.4s ease-in-out;
@@ -347,8 +361,7 @@
     padding: 12px;
     font-size: 0.8rem;
     color: #CBD5E1;
-    overflow-y: auto;
-    max-height: 500px;
+    overflow-x: auto;
     font-family: var(--font-mono);
     transition: opacity 0.4s ease-in-out, max-height 0.4s ease-in-out;
     opacity: 1;
@@ -778,4 +791,67 @@ g.node:hover .nodeLabel {
 
 .tooltip-body > *:last-child {
     margin-bottom: 0;
+}
+/* Array state is rendered directly from the simulation data. */
+.array-trace {
+    display: grid;
+    gap: 12px;
+    padding: clamp(12px, 3vw, 24px);
+    border: 1px solid var(--border-muted);
+    border-radius: var(--radius-lg);
+    background: var(--bg-base);
+}
+
+.trace-caption { display: grid; gap: 3px; }
+.trace-caption strong { color: var(--text-primary); }
+.trace-caption span { color: var(--graph-data); }
+
+.trace-row h4 {
+    margin: 0 0 5px;
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+.trace-row ol {
+    list-style: none;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(56px, 1fr);
+    gap: 6px;
+    margin: 0;
+    padding: 0 1px 6px;
+    overflow-x: auto;
+}
+
+.trace-row li {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    margin: 0;
+    padding: 4px 5px;
+    border: 1px solid var(--border-muted);
+    border-radius: 5px;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+}
+
+.trace-index { color: var(--text-secondary); font-size: 11px; }
+.trace-row li strong { color: inherit; font-size: 18px; }
+.trace-marker { font-size: 10px; text-align: center; }
+.trace-row .trace-changed { border-color: var(--graph-active); }
+.trace-row .trace-excluded { border-style: dashed; color: var(--text-muted); }
+.trace-row .trace-sorted { box-shadow: inset 0 -2px var(--graph-data); }
+.trace-row .trace-active { border-color: var(--graph-active); background: var(--accent-muted); }
+.trace-mermaid > summary { cursor: pointer; color: var(--text-secondary); }
+.trace-feedback .feedback-dock { position: static; width: fit-content; }
+
+.trace-state-table {
+    display: block;
+}
+
+.trace-state-table > summary {
+    display: list-item;
+    cursor: pointer;
+    color: var(--text-primary);
 }

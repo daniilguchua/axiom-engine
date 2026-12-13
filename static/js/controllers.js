@@ -20,8 +20,6 @@
         }
 
         const triggerSimulationUpdate = (msg) => {
-            AXIOM.state.isProcessing = true;
-            
             // Add visual feedback to the wrapper
             if (wrapperElement) {
                 wrapperElement.style.opacity = '1';
@@ -38,7 +36,7 @@
         const inputKeywords = ['INSERT', 'ADD', 'SEARCH', 'DELETE', 'FIND', 'INPUT', 'UPDATE'];
         const isInputNode = inputKeywords.some(keyword => cleanId.toUpperCase().includes(keyword));
         
-        if (isInputNode && !cleanId.includes('CMD_')) {
+        if (isInputNode && /^(?:INPUT|INSERT|ADD|DELETE|FIND|SEARCH|UPDATE)$/i.test(cleanId)) {
             const userValue = prompt(`Enter value for ${cleanId}:`);
             if (userValue === null) return;
             triggerSimulationUpdate(`EXECUTE_SIMULATION_STEP: User clicked control node "${cleanId}" and provided the INPUT VALUE: "${userValue}". Based on this input, generate the NEXT logical state.`);
@@ -94,7 +92,12 @@
         
         if (currentStep) {
             // Has step context - show tooltip with rich explanation
-            showNodeInspectionTooltip(cleanId, wrapperElement, currentStep);
+            if (AXIOM.study) {
+                const id = wrapperElement.closest('[data-sim-id]').dataset.simId;
+                AXIOM.study.inspect(id, AXIOM.simulation.state[id] ?? 0, cleanId, currentStep);
+            } else {
+                showNodeInspectionTooltip(cleanId, wrapperElement, currentStep);
+            }
         } else {
             // Fallback to old behavior (only if no step data available)
             const prompt = `Elaborate on the element "${cleanId}" in the context of the current diagram. Keep it concise.`;
@@ -199,7 +202,7 @@ CURRENT_STATE_CONTEXT:
 \`\`\`mermaid
 ${lastStepData.mermaid}
 \`\`\`
-TASK: Generate NEXT 3 steps.`;
+TASK: Continue the execution trace.`;
             
             AXIOM.sendMessage(continuePrompt);
         }

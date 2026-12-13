@@ -842,16 +842,16 @@ header {
 
 #chat-history {
     flex-grow: 1;
+    min-height: 0;
     overflow-y: auto;
-    padding: 32px 32px;
+    padding: clamp(12px, 3vw, 32px);
     display: flex;
     flex-direction: column;
     gap: 32px;
     scroll-behavior: smooth;
     
     background: rgba(10, 10, 15, 0.3);
-    mask-image: linear-gradient(to bottom, transparent 0%, black 3%, black 97%, transparent 100%);
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 3%, black 97%, transparent 100%);
+    scrollbar-gutter: stable both-edges;
 }
 
 #chat-history::-webkit-scrollbar {

@@ -73,7 +73,9 @@ class CacheManager:
         """Delegate to database.get_connection() for direct DB access."""
         return self.database.get_connection()
 
-    def get_cached_simulation(self, prompt: str, difficulty: str = "engineer") -> dict[str, Any] | None:
+    def get_cached_simulation(
+        self, prompt: str, difficulty: str = "engineer", *, exact_only: bool = False
+    ) -> dict[str, Any] | None:
         """
         Retrieve a cached simulation using semantic similarity.
 
@@ -85,7 +87,7 @@ class CacheManager:
             prompt: Raw user prompt (hashed/embedded internally)
             difficulty: Difficulty level filter
         """
-        return self.semantic_cache.get_cached_simulation(prompt=prompt, difficulty=difficulty)
+        return self.semantic_cache.get_cached_simulation(prompt=prompt, difficulty=difficulty, exact_only=exact_only)
 
     def save_simulation(
         self,

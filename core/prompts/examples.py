@@ -104,3 +104,21 @@ ARCHITECT_ONE_SHOT = """{
     }
   ]
 }"""
+
+# One compact worked step for the active structured-output prompt.
+TRACE_STEP_EXAMPLE = r"""{
+  "type": "simulation_playlist",
+  "title": "Dijkstra from A",
+  "steps": [{
+    "step": 0, "is_final": false,
+    "instruction": "**Settle A.** Relax A → B (4) and A → C (1). This sets B's tentative distance to 4 and C's to 1. C has the smallest unsettled distance, so it will be processed next.",
+    "mermaid": "flowchart LR\nA[\"A: 0\"] -->|4| B[\"B: 4\"]\nA -->|1| C[\"C: 1\"]\nC -->|2| B\nclass A active",
+    "data_table": "| Node | Distance | Predecessor | State |\n| --- | ---: | --- | --- |\n| A | 0 | — | Settled |\n| B | 4 | A | Tentative |\n| C | 1 | A | Tentative |",
+    "step_analysis": {
+      "what_changed": "Settled A and relaxed its two outgoing edges.",
+      "previous_state": "Only A had a finite distance (0).",
+      "current_state": "Settled: A. Frontier: C (1), B (4).",
+      "why_matters": "With nonnegative weights, A's minimum distance cannot be improved by a later path."
+    }
+  }]
+}"""

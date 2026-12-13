@@ -44,15 +44,15 @@
         
         if (!text) return;
         
-        // Track for retry functionality
-        AXIOM.state.lastUserMessage = text;
-        
         // Always use the currently selected difficulty (no modal prompts)
         // The user can change difficulty using the selector bar before sending
         sendMessageWithDifficulty(text, AXIOM.difficulty.current);
     }
     
-    async function sendMessageWithDifficulty(text, difficulty) {
+    async function sendMessageWithDifficulty(text, difficulty, visualize = false) {
+        if (AXIOM.state.isProcessing) return;
+        AXIOM.state.lastUserMessage = text;
+        AXIOM.state.lastMessageWasVisualization = visualize;
         AXIOM.elements.userInput.value = '';
 
         // Determine if we're updating an existing simulation or creating new message
@@ -87,7 +87,7 @@
 
         try {
             // Stream the response WITH difficulty parameter
-            const fullText = await AXIOM.api.sendChatMessage(text, difficulty);
+            const fullText = await AXIOM.api.sendChatMessage(text, difficulty, visualize);
 
             // --- Response Type Detection ---
             
@@ -104,112 +104,19 @@
                 let parsed = null;
 
                 try {
-                    // Step 1: Extract JSON from markdown code blocks if present
-                    let cleanJson = fullText.trim();
+                    // Parse the server playlist before applying legacy recovery.
+                    let cleanJson = fullText
+                        .replace(/(?:\s*<!--(?:DB_STATE|AXIOM_INPUT_DATA):[^\n]*-->)+\s*$/, '')
+                        .trim();
+                    const fenced = cleanJson.match(/^```(?:json)?\s*([\s\S]*?)```\s*$/);
+                    if (fenced) cleanJson = fenced[1];
 
-                    const codeBlockMatch = fullText.match(/```(?:json)?\s*([\s\S]*?)```/);
-                    if (codeBlockMatch) {
-                        cleanJson = codeBlockMatch[1].trim();
-                    }
-
-                    // Step 2: Repair common LLM JSON errors
-                    const beforeRepair = cleanJson;
-                    cleanJson = AXIOM.sanitizer.repairLLMJson(cleanJson);
-
-                    // Step 2.5: Strip leading/trailing non-JSON content
-                    // Detect whether the JSON starts with [ (array) or { (object)
-                    const trimmedForDetection = cleanJson.trimStart();
-                    const isArray = trimmedForDetection[0] === '[';
-                    const openChar = isArray ? '[' : '{';
-                    const closeChar = isArray ? ']' : '}';
-                    const firstBrace = cleanJson.indexOf(openChar);
-
-                    // Find the matching closing bracket/brace by counting, not just using lastIndexOf
-                    // This prevents finding brackets inside trailing HTML comments or text
-                    let lastBrace = -1;
-                    if (firstBrace !== -1) {
-                        let depth = 0;
-                        let inString = false;
-                        let escapeNext = false;
-
-                        for (let i = firstBrace; i < cleanJson.length; i++) {
-                            const char = cleanJson[i];
-
-                            if (escapeNext) {
-                                escapeNext = false;
-                                continue;
-                            }
-
-                            if (char === '\\') {
-                                escapeNext = true;
-                                continue;
-                            }
-
-                            if (char === '"') {
-                                inString = !inString;
-                                continue;
-                            }
-
-                            if (!inString) {
-                                if (char === openChar) {
-                                    depth++;
-                                } else if (char === closeChar) {
-                                    depth--;
-                                    if (depth === 0) {
-                                        lastBrace = i;
-                                        break; // Found the matching closing bracket/brace
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
-                        const leading = cleanJson.substring(0, firstBrace).trim();
-                        const trailing = cleanJson.substring(lastBrace + 1).trim();
-
-                        if (leading || trailing) {
-                            cleanJson = cleanJson.substring(firstBrace, lastBrace + 1);
-                        }
-                    } else {
-                        console.error('[AXIOM:MAIN] Could not find valid JSON boundaries');
-                    }
-
-                    // Step 3: Try parsing DIRECTLY first
                     try {
                         parsed = JSON.parse(cleanJson);
-                    } catch (firstParseErr) {
-                        console.warn('[AXIOM:MAIN] JSON direct parse failed:', firstParseErr.message);
-
-                        // The mermaid regex fixes broken JSON from fresh LLM output
-                        // (literal newlines and unescaped quotes inside mermaid string values).
-                        // Only applied when direct parse fails, to avoid double-escaping cached JSON.
-                        let mermaidFieldsFound = 0;
-                        cleanJson = cleanJson.replace(
-                            /"mermaid"\s*:\s*"([\s\S]*?)"(?=\s*,\s*"(?:data_table|step|instruction|is_final))/g,
-                            (match, content) => {
-                                mermaidFieldsFound++;
-
-                                const escaped = content
-                                    .replace(/\\/g, '\\\\')
-                                    .replace(/"/g, '\\"')
-                                    .replace(/\n/g, '\\n')
-                                    .replace(/\r/g, '\\r');
-
-                                return `"mermaid": "${escaped}"`;
-                            }
-                        );
-
-
-                        // Retry parse after mermaid escaping
-                        try {
-                            parsed = JSON.parse(cleanJson);
-                        } catch (secondParseErr) {
-                            console.error('[AXIOM:MAIN] JSON parse failed even after escaping:', secondParseErr.message);
-                            throw secondParseErr;
-                        }
+                    } catch {
+                        parsed = JSON.parse(AXIOM.sanitizer.repairLLMJson(cleanJson));
                     }
-                    
+
                     // Step 4: Validate structure and extract steps
                     let newSteps = [];
                     if (Array.isArray(parsed)) {
@@ -393,7 +300,7 @@
 
             // --- Standard Text/Markdown Response ---
             
-            targetElement.innerHTML = marked.parse(fullText);
+            targetElement.innerHTML = AXIOM.renderMarkdown(fullText);
             
             // Process any mermaid diagrams in the markdown
             await AXIOM.renderer.fixMermaid(targetElement);
@@ -438,7 +345,7 @@
             // Clear tracking so it can be re-evaluated if needed
             AXIOM.state.lastPromptedForDifficulty = null;
             // Skip difficulty prompt on retry - use current difficulty
-            sendMessageWithDifficulty(AXIOM.state.lastUserMessage, AXIOM.difficulty.current);
+            sendMessageWithDifficulty(AXIOM.state.lastUserMessage, AXIOM.difficulty.current, AXIOM.state.lastMessageWasVisualization);
         } else {
             AXIOM.ui.showToast("No message to retry");
         }
@@ -563,41 +470,14 @@
         });
     });
 
-    // File upload
-    const cardContext = document.getElementById('card-context');
+    // PDF lessons use a separate session and workspace.
     const fileInput = document.getElementById('file-upload');
-    const spinnerOverlay = document.getElementById('spin-pdf');
-    if (cardContext && fileInput) {
-        cardContext.addEventListener('click', (e) => {
-            if (e.target.closest('#spin-pdf')) return;
-            fileInput.click();
-        });
-        fileInput.addEventListener('change', async (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            if (spinnerOverlay) spinnerOverlay.style.display = 'flex';
-            try {
-                const data = await AXIOM.api.uploadFile(file);
-                if (spinnerOverlay) spinnerOverlay.style.display = 'none';
-                
-                // Show document badge in input area
-                const docBadge = document.getElementById('doc-badge');
-                const docBadgeName = document.getElementById('doc-badge-name');
-                if (docBadge && docBadgeName) {
-                    docBadgeName.textContent = data.filename || file.name;
-                    docBadge.style.display = 'flex';
-                    AXIOM.state.documentLoaded = true;
-                    AXIOM.state.documentName = data.filename || file.name;
-                }
-                
-                AXIOM.ui.activateChatMode(`**SYSTEM INGEST COMPLETE**\nTarget Data: _${data.filename}_\n\n_${data.chunks} chunks indexed from ${data.pages} pages. You can now ask questions about this document or say "simulate the algorithm from the document" to visualize its content._`);
-            } catch (e) {
-                console.error('[AXIOM:MAIN] File upload failed:', e);
-                if (spinnerOverlay) spinnerOverlay.style.display = 'none';
-                alert("INGEST FAILED: " + e.message);
-            }
-        });
-    }
+    document.getElementById('card-context').addEventListener('click', () => AXIOM.pdf.choose());
+    fileInput.addEventListener('change', () => {
+        const file = fileInput.files[0];
+        fileInput.value = '';
+        if (file) AXIOM.pdf.start(file);
+    });
 
     // Chat send button
     document.getElementById('btn-send').addEventListener('click', () => sendMessage());
@@ -615,7 +495,10 @@
         AXIOM.state.documentLoaded = false;
         AXIOM.state.documentName = null;
         try {
-            await AXIOM.api.resetSession();
+            await AXIOM.api.resetSession(true);
+            AXIOM.simulation.visible = undefined;
+            AXIOM.simulation.activeSimId = null;
+            fileInput.value = '';
         } catch (err) {
             console.warn('[AXIOM:MAIN] Session reset failed:', err);
         }

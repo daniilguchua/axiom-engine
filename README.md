@@ -1,25 +1,18 @@
-<p align="center">
-  <img src="docs/axiom-banner.png" alt="AXIOM Engine Banner" width="800"/>
-</p>
-
 <h1 align="center">AXIOM Engine</h1>
 <h3 align="center"><em>See Algorithms Think</em></h3>
 
 <p align="center">
   <a href="#getting-started"><img src="https://img.shields.io/badge/python-3.11+-blue?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11+"/></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green?style=for-the-badge" alt="MIT License"/></a>
-  <a href="#api-reference"><img src="https://img.shields.io/badge/API_Endpoints-31-orange?style=for-the-badge" alt="31 API Endpoints"/></a>
   <a href="#self-healing-render-pipeline"><img src="https://img.shields.io/badge/Self--Healing-4_Tier_Pipeline-purple?style=for-the-badge" alt="4-Tier Pipeline"/></a>
-  <a href="#testing"><img src="https://img.shields.io/badge/tests-10_modules-brightgreen?style=for-the-badge" alt="10 Test Modules"/></a>
-  <a href="#tech-stack"><img src="https://img.shields.io/badge/Google_Gemini-2.5_Pro-4285F4?style=for-the-badge&logo=google&logoColor=white" alt="Gemini 2.5 Pro"/></a>
-  <a href="#architecture"><img src="https://img.shields.io/badge/Source_Files-64-red?style=for-the-badge" alt="64 Source Files"/></a>
+  <a href="#tech-stack"><img src="https://img.shields.io/badge/Google_Gemini-API-4285F4?style=for-the-badge&logo=google&logoColor=white" alt="Gemini"/></a>
 </p>
 
 <p align="center">
   <strong>An AI-powered interactive algorithm visualization engine</strong> that transforms complex CS concepts into<br/>
   step-by-step simulations with real-time diagram generation, a self-healing render pipeline,<br/>
   semantic caching, RAG document chat, and three distinct AI teaching personas.<br/>
-  Built with Flask, Google Gemini 2.5 Pro, FAISS, LangChain, Three.js, and Mermaid.js.
+  Built with Flask, Google Gemini, FAISS, LangChain, Three.js, and Mermaid.js.
 </p>
 
 <br/>
@@ -55,6 +48,25 @@
 </p>
 
 ---
+
+## Interactive lessons
+
+Start with **Dijkstra**, select a node and ask the tutor why its distance changed. Drag nodes to rearrange the graph, or change an edge weight to test a different route. Binary search, insertion sort, factorial and climbing stairs also have computed steps. The Python solver determines each state. The tutor explains the selected step.
+
+Switch between **Explorer** for intuition, **Engineer** for pseudocode and costs, and **Architect** for correctness and tradeoffs. Switching keeps your position. Saved guided lessons live in the current browser for up to 30 days. They do not sync through GitHub.
+
+### Try a PDF
+
+Choose **Study a PDF → Try sample**. Ask why tag 44 is absent and open the page 3 citation. Choose **Run the numbers** to trace the search for 43, then **Lesson map** to resume. Computed PDF examples require binary search with an explicit sorted list of 2–12 integers and an integer target. Other topics use generated steps with page references.
+
+Use selectable text. Scanned images need OCR first. Extracted content and questions are sent to Gemini. Use documents you have permission to share. PDF sessions are temporary. If generation fails after indexing, a reading view gives you the source passages.
+
+### Developer handoff
+
+- Guided lessons use `POST /lesson` and `POST /tutor`. See `core/lessons.py`, `routes/lessons.py` and the lesson, depth and study store modules in `static/js/`.
+- PDF lessons use `/upload`, `/pdf/lesson`, `/pdf/page`, `/pdf/ask` and `/reset`. See `core/pdf_lessons.py`, `routes/pdf_lessons.py` and `static/js/pdf-lessons.js`.
+- Follow [Getting Started](#getting-started) on a fresh computer. In an existing clean checkout, use `git switch main` and `git pull --ff-only` first. Set the Gemini key locally on each machine. Run `python -m pytest -q` before pushing. GitHub Actions runs lint and tests on main.
+- Next checks include touch and keyboard navigation, large textbooks, and a live follow-up after changing a graph weight.
 
 ## Why I Built This
 
@@ -273,7 +285,7 @@ flowchart LR
     end
 
     subgraph External["External Services"]
-        GEMINI["Google Gemini 2.5 Pro<br/>Streaming Generation"]
+        GEMINI["Google Gemini<br/>Streaming Generation"]
         EMBED["Gemini Embeddings<br/>768-dim Vectors"]
         FAISS["FAISS Index<br/>L2 Similarity Search"]
     end
@@ -334,7 +346,7 @@ sequenceDiagram
 | Technology | Version | Purpose |
 |:-----------|:--------|:--------|
 | **Flask** | ≥ 2.0 | Lightweight web framework — serves API + static files, blueprint architecture |
-| **Google Gemini** | 2.5 Pro | LLM for simulation generation, repair, node inspection, prompt enhancement |
+| **Google Gemini** | Configurable | LLM for simulation generation, repair, node inspection, prompt enhancement |
 | **LangChain** | ≥ 0.2 | RAG pipeline orchestration — document splitting, embedding, retrieval |
 | **FAISS** | ≥ 1.8 | Facebook's billion-scale similarity search — chosen over ChromaDB for lower memory footprint and zero server dependency |
 | **PyMuPDF** | ≥ 1.24 | PDF text extraction with page-level metadata |
@@ -374,8 +386,8 @@ sequenceDiagram
 
 ### Prerequisites
 
-- **Python 3.9+**
-- **Google Gemini API key** — [Get one here](https://aistudio.google.com/app/apikey)
+- **Python 3.11+**
+- **Google AI Studio Gemini auth key** ([API Keys](https://aistudio.google.com/api-keys))
 
 ### Quick Start
 
@@ -391,8 +403,8 @@ source venv/bin/activate
 # 3. Install dependencies
 pip install -r requirements.txt
 
-# 4. Set your API key
-echo "GEMINI_API_KEY=your_key_here" > .env
+# 4. Copy the configuration and set GEMINI_API_KEY in .env
+cp .env.example .env
 
 # 5. Launch AXIOM
 python app.py
@@ -418,8 +430,11 @@ This starts the Flask backend on port **5000** inside a hardened container (non-
 | Variable | Required | Default | Description |
 |:---------|:---------|:--------|:------------|
 | `GEMINI_API_KEY` | ✅ | — | Google Gemini API key |
+| `GEMINI_MODEL` | — | `gemini-3.1-flash-lite` | Simulation and chat model |
+| `GEMINI_FAST_MODEL` | — | Same as `GEMINI_MODEL` | Model for prompt enhancement, node inspection, and early diagram repair |
+| `HOST` | — | `127.0.0.1` | Flask bind address |
 | `PORT` | — | `5000` | Server port |
-| `FLASK_DEBUG` | — | `true` | Enable Flask debug mode |
+| `FLASK_DEBUG` | — | `false` | Enable Flask debug mode |
 | `ALLOWED_ORIGINS` | — | `*` | CORS allowed origins (comma-separated) |
 
 ---
