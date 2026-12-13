@@ -1,0 +1,4 @@
+core/.axiom_test_cache/
+tests/
+.env
+.env.*

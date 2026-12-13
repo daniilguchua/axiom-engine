@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "flask",
+  "buildCommand": "mkdir -p public && cp -R static/css static/js static/index.html static/neural-bg.js static/axiom-search-lab.pdf public/"
+}

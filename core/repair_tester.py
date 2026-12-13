@@ -12,7 +12,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 # Database path
-CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
+CURRENT_DIR = "/tmp" if os.getenv("VERCEL") == "1" else os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(CURRENT_DIR, ".axiom_test_cache", "repair_tests.db")
 
 

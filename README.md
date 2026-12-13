@@ -412,6 +412,10 @@ python app.py
 
 Open **http://localhost:5000** and start exploring algorithms.
 
+### Vercel
+
+The Flask preset loads `app.py`. The build copies the lesson interface and example PDF to `public/`. Set `GEMINI_API_KEY` in the production environment for AI features. Guided playback runs without a key. Vercel uses temporary SQLite files under `/tmp`. Sessions and uploaded documents are instance-local and can disappear between requests. Use a persistent server for long sessions.
+
 ### Docker
 
 ```bash
