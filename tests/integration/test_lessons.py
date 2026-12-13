@@ -93,3 +93,35 @@ def test_document_content_stays_out_of_shared_cache_and_history(flask_client):
     result = flask_client.post("/reset", json={"session_id": session_id, "forget_document": True})
     assert result.status_code == 200
     assert get_session_manager().get_session(session_id)["vector_store"] is None
+
+
+def test_timeout_retries_once_and_remembers_service_failure(flask_client, question, monkeypatch):
+    monkeypatch.setenv("GEMINI_FAST_MODEL", "test-primary")
+    monkeypatch.setenv("GEMINI_FALLBACK_MODEL", "test-backup")
+    with patch("routes.lessons.get_genai_client") as client:
+        generate = client.return_value.models.generate_content
+        answer = Mock(text=json.dumps(dict(answer="Take B.", highlight=["B"])))
+        generate.side_effect = [TimeoutError(), answer, answer]
+        for _ in range(2):
+            assert flask_client.post("/tutor", json=question).json["source"] == "ai"
+        assert [call.kwargs["model"] for call in generate.call_args_list] == [
+            "test-primary",
+            "test-backup",
+            "test-backup",
+        ]
+
+
+def test_larger_lessons(flask_client):
+    nodes = list("ABCDEFGHIJKLMNO")
+    edges = [[a, b, 1] for a, b in zip(nodes[:-1], nodes[1:], strict=True)]
+    trace = flask_client.post(
+        "/lesson", json=dict(kind="dijkstra", inputs=dict(nodes=nodes, edges=edges, start="A", end="O"))
+    ).json
+    assert trace["steps"][-1]["costs"]["O"] == 14
+    values = list(range(32))
+    search = flask_client.post("/lesson", json=dict(kind="binary", inputs=dict(values=values, target=31))).json
+    assert search["steps"][-1]["mid"] == 31
+    assert (
+        flask_client.post("/lesson", json=dict(kind="binary", inputs=dict(values=values + [32], target=31))).status_code
+        == 400
+    )

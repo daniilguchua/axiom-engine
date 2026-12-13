@@ -54,15 +54,15 @@ def dijkstra(data):
     nodes, edges, start, end = (data.get(k) for k in ("nodes", "edges", "start", "end"))
     check(
         isinstance(nodes, list)
-        and 2 <= len(nodes) <= 9
-        and all(isinstance(n, str) and len(n) == 1 and n in "ABCDEFGHI" for n in nodes),
-        "Use between two and nine vertices named A through I.",
+        and 2 <= len(nodes) <= 15
+        and all(isinstance(n, str) and len(n) == 1 and n in "ABCDEFGHIJKLMNO" for n in nodes),
+        "Use between two and fifteen vertices named A through O.",
     )
     check(
         len(nodes) == len(set(nodes)) and start in nodes and end in nodes and start != end,
         "Choose distinct vertices and two different endpoints.",
     )
-    check(isinstance(edges, list) and len(edges) <= 20, "Use at most 20 edges.")
+    check(isinstance(edges, list) and len(edges) <= 32, "Use at most 32 edges.")
     weights = {}
     for entry in edges:
         check(isinstance(entry, list) and len(entry) == 3, "Each edge needs two vertices and a cost.")
@@ -429,7 +429,8 @@ def build_lesson(kind, data=None):
     if kind in ("insertion", "binary"):
         values = data["values"]
         minimum = 2 if kind == "insertion" else 0
-        check(isinstance(values, list) and minimum <= len(values) <= 12, f"Enter {minimum} to 12 values.")
+        maximum = 32 if kind == "binary" else 12
+        check(isinstance(values, list) and minimum <= len(values) <= maximum, f"Enter {minimum} to {maximum} values.")
         for v in values:
             number(v)
     result = BUILDERS[kind](data)

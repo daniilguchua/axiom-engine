@@ -41,6 +41,10 @@ AXIOM.lessonViews = (() => {
         return terms.length > 1 ? terms.join(' + ') + ' = ' + terms.reduce((a, b) => a + b) : (terms[0] ?? '0');
     };
     function positions(nodes) {
+        if (nodes.length > 9)
+            return Object.fromEntries(
+                nodes.map((n, i) => [n, [48 + 136 * (i % 5), 43 + 110 * Math.floor(i / 5)]]),
+            );
         if (nodes.join('') === 'ABCDE')
             return { A: [78, 151], B: [232, 59], C: [256, 246], D: [440, 76], E: [568, 202] };
         return Object.fromEntries(
@@ -87,13 +91,13 @@ AXIOM.lessonViews = (() => {
             <div class="graph-port"><svg class="s-graph" width="${state.zoom * 100}%" viewBox="0 0 640 307" aria-label="Weighted graph. Select a node or edge.">${edges}${nodes}</svg></div>
             <div class="s-legend">${state.moving ? 'Tap the canvas to place ' + selected : `<span class="via-key">${check ? 'Via ' + step.current : 'Best route'}</span>${old.length ? '<span class="old-key">Previous route</span>' : ''}<span>✓ Settled</span>`}</div>
         </div>
-        <div class="distances"><small>Cost from ${inputs.start}</small>${inputs.nodes.map((n) => `<button data-item="${n}" aria-pressed="${n === selected}"><b>${n}</b><span>${step.before[n] !== null && step.costs[n] !== step.before[n] ? `<s>${step.before[n]}</s> → ` : ''}${price(step.costs[n])}</span></button>`).join('')}</div>`;
+        <div class="distances ${inputs.nodes.length > 9 ? 'many' : ''}"><small>Cost from ${inputs.start}</small>${inputs.nodes.map((n) => `<button data-item="${n}" aria-pressed="${n === selected}"><b>${n}</b><span>${step.before[n] !== null && step.costs[n] !== step.before[n] ? `<s>${step.before[n]}</s> → ` : ''}${price(step.costs[n])}</span></button>`).join('')}</div>`;
     }
 
     function array(state, s) {
         const { kind, inputs } = state.trace;
         const row = (values, label, style, marker) =>
-            `<div class="cell-line"><small>${label}</small><div class="cells">${values.map((v, i) => `<button data-item="${i}" aria-pressed="${state.selected === String(i)}" class="${style(i)} ${state.mark.includes(String(i)) ? 'pointed' : ''}"><small>${i}</small><strong>${v ?? '·'}</strong><small>${marker(i)}</small></button>`).join('')}</div></div>`;
+            `<div class="cell-line"><small>${label}</small><div class="cells ${values.length > 12 ? 'many' : values.length > 8 ? 'dozen' : ''}">${values.map((v, i) => `<button data-item="${i}" aria-pressed="${state.selected === String(i)}" class="${style(i)} ${state.mark.includes(String(i)) ? 'pointed' : ''}"><small>${i}</small><strong>${v ?? '·'}</strong><small>${marker(i)}</small></button>`).join('')}</div></div>`;
         let body;
         if (kind === 'binary') {
             body = `<b>Target <em>${inputs.target}</em></b>${row(
@@ -103,7 +107,7 @@ AXIOM.lessonViews = (() => {
                 (i) =>
                     [i === s.low ? 'lo' : '', i === s.mid ? 'mid' : '', i === s.high ? 'hi' : '']
                         .filter(Boolean)
-                        .join(' · '),
+                        .join('·'),
             )}
                 <p>${s.mid === null ? 'No indices left' : `Midpoint = ⌊(${s.low} + ${s.high}) / 2⌋ = ${s.mid}`}</p>`;
         } else if (kind === 'insertion') {

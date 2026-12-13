@@ -9,6 +9,7 @@ from google.genai import types
 
 from core.config import get_gemini_model, get_genai_client
 from core.lessons import build_lesson
+from core.model_retry import models, temporary_error
 
 logger = logging.getLogger(__name__)
 TEXT = {"type": "string"}
@@ -79,22 +80,30 @@ def generate(instruction, data, output):
     client = get_genai_client()
     if not client:
         return None
-    try:
-        result = client.models.generate_content(
-            model=get_gemini_model(fast=True),
-            contents=json.dumps(data, ensure_ascii=False),
-            config=types.GenerateContentConfig(
-                system_instruction=instruction,
-                response_mime_type="application/json",
-                response_json_schema=output,
-                http_options=types.HttpOptions(timeout=30000, retry_options=types.HttpRetryOptions(attempts=1)),
-            ),
-        )
-        parsed = json.loads(result.text)
-        if isinstance(parsed, dict):
-            return parsed
-    except Exception as exc:
-        logger.warning("PDF tutoring unavailable (%s)", type(exc).__name__)
+    primary = get_gemini_model(fast=True)
+    candidates = models(primary, pdf=True)
+    for model in candidates:
+        try:
+            result = client.models.generate_content(
+                model=model,
+                contents=json.dumps(data, ensure_ascii=False),
+                config=types.GenerateContentConfig(
+                    system_instruction=instruction,
+                    response_mime_type="application/json",
+                    response_json_schema=output,
+                    http_options=types.HttpOptions(
+                        timeout=20000 if len(candidates) > 1 else 30000,
+                        retry_options=types.HttpRetryOptions(attempts=1),
+                    ),
+                ),
+            )
+            parsed = json.loads(result.text)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception as exc:
+            logger.warning("PDF tutoring unavailable (%s)", type(exc).__name__)
+            if not temporary_error(model, exc):
+                break
     return None
 
 

@@ -55,6 +55,8 @@ Start with **Dijkstra**, select a node and ask the tutor why its distance change
 
 Switch between **Explorer** for intuition, **Engineer** for pseudocode and costs, and **Architect** for correctness and tradeoffs. Switching keeps your position. Saved guided lessons live in the current browser for up to 30 days. They do not sync through GitHub.
 
+Choose **Challenges** to explore a 15-stop grid, search for a missing number in 32 sorted values, or replay all 66 shifts in reverse-order insertion sort. Use **Edit input** to change endpoints or weights. The speed button cycles through 1×, 2×, 4× and 0.5×. The corner icon expands the board. Escape exits focus mode.
+
 ### Try a PDF
 
 Choose **Study a PDF → Try sample**. Ask why tag 44 is absent and open the page 3 citation. Choose **Run the numbers** to trace the search for 43, then **Lesson map** to resume. Computed PDF examples require binary search with an explicit sorted list of 2–12 integers and an integer target. Other topics use generated steps with page references.
@@ -434,8 +436,10 @@ This starts the Flask backend on port **5000** inside a hardened container (non-
 | Variable | Required | Default | Description |
 |:---------|:---------|:--------|:------------|
 | `GEMINI_API_KEY` | ✅ | — | Google Gemini API key |
-| `GEMINI_MODEL` | — | `gemini-3.1-flash-lite` | Simulation and chat model |
+| `GEMINI_MODEL` | — | `gemini-3.8-flash` | Simulation and chat model |
 | `GEMINI_FAST_MODEL` | — | Same as `GEMINI_MODEL` | Model for prompt enhancement, node inspection, and early diagram repair |
+| `GEMINI_FALLBACK_MODEL` | — | `gemini-4-hydrogen` for Gemini 3.8 Flash | Backup after a timeout or transient service error. Set to an empty string to disable. |
+| `GEMINI_PDF_FALLBACK` | — | Same as the general fallback | Optional PDF override |
 | `HOST` | — | `127.0.0.1` | Flask bind address |
 | `PORT` | — | `5000` | Server port |
 | `FLASK_DEBUG` | — | `false` | Enable Flask debug mode |

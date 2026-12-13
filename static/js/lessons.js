@@ -47,7 +47,7 @@
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
-            signal: AbortSignal.timeout(25000),
+            signal: AbortSignal.timeout(path === '/tutor' ? 34000 : 10000),
         });
         const json = await result.json();
         if (!result.ok) throw new Error(json.error || 'Try again in a moment.');
@@ -225,7 +225,7 @@
         if (
             preview &&
             state &&
-            /^(why (?:is|did|does|was) (?:[b-i]\b|this |that |the edge)|what if [a-i]\b)/i.test(q)
+            /^(why (?:is|did|does|was) (?:[b-o]\b|this |that |the edge)|what if [a-o]\b)/i.test(q)
         ) {
             $('lobby-input').value = '';
             expand();
@@ -244,6 +244,17 @@
                   : /climbing stairs|climb \d+ stairs/i.test(q)
                     ? 'stairs'
                     : null;
+        if (
+            challenges[kind] &&
+            /\b(?:complex|large|bigger|advanced|hard)\b/i.test(q) &&
+            !q.includes('[') &&
+            !/\d/.test(q) &&
+            !askIt
+        ) {
+            $('lobby-input').value = '';
+            open(kind, challenges[kind].inputs);
+            return true;
+        }
         if (!kind || /compare | vs\.? |versus |routing|pseudocode for|implement |write code/i.test(q))
             return false;
         const list = q.match(/\[([^\]]*)\]/);
@@ -272,11 +283,63 @@
         open(kind, inputs, { index: askIt && kind === 'dijkstra' ? 1 : 0, question: askIt ? q : null });
         return true;
     }
+    let rate = 1;
+    const challenges = {
+        dijkstra: {
+            name: 'City grid',
+            detail: '15 stops · 22 roads',
+            inputs: {
+                nodes: [...'ABCDEFGHIJKLMNO'],
+                start: 'A',
+                end: 'O',
+                edges: [
+                    'AB6',
+                    'BC1',
+                    'CD8',
+                    'DE2',
+                    'FG2',
+                    'GH6',
+                    'HI2',
+                    'IJ7',
+                    'KL3',
+                    'LM2',
+                    'MN4',
+                    'NO3',
+                    'AF2',
+                    'BG2',
+                    'CH2',
+                    'DI1',
+                    'EJ3',
+                    'FK8',
+                    'GL2',
+                    'HM1',
+                    'IN1',
+                    'JO4',
+                ].map(([a, b, w]) => [a, b, Number(w)]),
+            },
+        },
+        binary: {
+            name: 'Missing value',
+            detail: '32 sorted numbers · target 76',
+            inputs: { values: Array.from({ length: 32 }, (_, i) => i * 3 + 2), target: 76 },
+        },
+        insertion: {
+            name: 'Reverse order',
+            detail: '12 numbers · 66 shifts',
+            inputs: { values: Array.from({ length: 12 }, (_, i) => 12 - i) },
+        },
+    };
+    function startClock() {
+        clearInterval(timer);
+        timer = setInterval(() => go(state.index + 1, true), 3300 / rate);
+        playback();
+    }
     function toolbar() {
         const { trace, saved } = state;
         const kinds = Object.keys(names);
+        const pick = '<button class="lab-pick" data-do="challenge">' + icon('level') + ' Challenges</button>';
         $('study-toolbar').innerHTML = preview
-            ? `<span class="s-eyebrow"><i class="live-dot"></i> Interactive example</span>
+            ? `<span class="s-eyebrow"><i class="live-dot"></i> Interactive example</span>${pick}
             <div class="study-tabs">${kinds
                 .slice(0, 3)
                 .map(
@@ -286,7 +349,7 @@
                 .join('')}
             <button data-do="more">${kinds.indexOf(trace.kind) > 2 ? names[trace.kind] : 'More'} ${icon('down')}</button></div>`
             : `<div><button class="study-back" data-do="home">${icon('back')} Examples</button><h2>${safe(trace.title)}</h2></div>
-            <div class="study-actions">${
+            <div class="study-actions">${pick}${
                 original
                     ? '<button class="s-btn" data-do="undo">Go back</button><button class="s-btn" data-do="keep">Keep new run</button>'
                     : `<button class="s-btn" data-do="edit" aria-label="Edit input">${icon('edit')} Edit input</button>
@@ -310,7 +373,9 @@
             ${tool('play', timer ? 'Pause' : index === count - 1 ? 'Replay' : 'Play steps', timer ? 'pause' : index === count - 1 ? 'reset' : 'play')}
             ${tool('next', 'Next step', 'arrow', index === count - 1 ? 'disabled' : '')}</div>
             <input aria-label="Visible step" type="range" min="1" max="${count}" value="${index + 1}" style="--progress:${count === 1 ? 100 : (index / (count - 1)) * 100}%">
-            <span>Step <b>${index + 1}</b> / ${count}</span>`;
+            <span>Step <b>${index + 1}</b> / ${count}</span>
+            <button class="rate" data-do="speed" title="Change playback speed" aria-label="Playback speed ${rate} times">${rate}×</button>
+            ${tool('wide', $('learn').classList.contains('wide') ? 'Exit focus mode' : 'Focus diagram', $('learn').classList.contains('wide') ? 'close' : 'fit')}`;
     }
     function previewCard() {
         const s = step(),
@@ -351,7 +416,9 @@
         };
     }
     function render() {
+        if (preview) $('learn').classList.remove('wide');
         $('learn').classList.toggle('preview', preview);
+        $('learn').dataset.kind = state.trace.kind;
         $('welcome').hidden = !preview;
         $('study-more').hidden = preview;
         toolbar();
@@ -468,7 +535,7 @@
         try {
             // A change is a fresh computed trace, never an edit to the current answer.
             const change = question.match(
-                /\b([a-i])\s*(?:→|to|-)\s*([a-i])\s+(?:costs?|weighs?|were|is|was|becomes?|=)\s*(\d{1,2})\b/i,
+                /\b([a-o])\s*(?:→|to|-)\s*([a-o])\s+(?:costs?|weighs?|were|is|was|becomes?|=)\s*(\d{1,2})\b/i,
             );
             if (trace.kind === 'dijkstra' && change && !original) {
                 const id = edgeId(change[1].toUpperCase(), change[2].toUpperCase());
@@ -529,9 +596,11 @@
             `<label>${title}<input required type="number" step="1" name="${name}" min="${min}" max="${max}" value="${v}"></label>`;
         let form = '';
         if (kind === 'dijkstra') {
-            form = `<p>Change a route cost. Moving the vertices only changes their layout.</p><div class="weight-grid">${inputs.edges.map(([a, b, w], i) => num('weight' + i, a + ' ↔ ' + b, w, 0, 99)).join('')}</div>`;
+            const endpoint = (key) =>
+                `<label>${key === 'start' ? 'Start' : 'Destination'}<select name="${key}">${inputs.nodes.map((n) => `<option ${inputs[key] === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+            form = `<div class="weight-grid">${endpoint('start')}${endpoint('end')}</div><p>Change a route cost. Moving the vertices only changes their layout.</p><div class="weight-grid">${inputs.edges.map(([a, b, w], i) => num('weight' + i, a + ' ↔ ' + b, w, 0, 99)).join('')}</div>`;
         } else if (inputs.values) {
-            form = `<label>${kind === 'binary' ? 'Sorted values' : 'Values'} · up to 12 integers<input name="values" value="${inputs.values.join(', ')}"></label>`;
+            form = `<label>${kind === 'binary' ? 'Sorted values' : 'Values'} · up to ${kind === 'binary' ? 32 : 12} integers<input name="values" value="${inputs.values.join(', ')}"></label>`;
             if (kind === 'binary') form += num('target', 'Target', inputs.target, -999, 999);
         } else
             form = num(
@@ -550,6 +619,10 @@
             ev.preventDefault();
             const data = new FormData(ev.target);
             const inp = structuredClone(inputs);
+            if (inp.edges) {
+                inp.start = data.get('start');
+                inp.end = data.get('end');
+            }
             if (inp.edges)
                 inp.edges.forEach((e, i) => {
                     e[2] = Number(data.get('weight' + i));
@@ -634,6 +707,29 @@
             case 'delete':
             case 'clear':
                 return recordAction(name, btn.dataset.id);
+            case 'challenge':
+                return modal(
+                    'Choose a challenge',
+                    Object.entries(challenges)
+                        .map(
+                            ([k, c]) =>
+                                `<button class="record-title" data-do="load-large" data-kind="${k}"><b>${names[k]} · ${c.name}</b><small>${c.detail}</small></button>`,
+                        )
+                        .join(''),
+                );
+            case 'load-large':
+                return open(btn.dataset.kind, challenges[btn.dataset.kind].inputs);
+            case 'speed':
+                rate = rate === 1 ? 2 : rate === 2 ? 4 : rate === 4 ? 0.5 : 1;
+                if (timer) startClock();
+                else playback();
+                return;
+            case 'wide':
+                if (preview) expand();
+                $('learn').classList.toggle('wide');
+                $('lobby-panel').scrollTop = 0;
+                playback();
+                return;
             case 'expand':
                 return expand();
             case 'prev':
@@ -645,8 +741,7 @@
             case 'play':
                 if (timer) return pause();
                 if (state.index === state.trace.steps.length - 1) go(0);
-                timer = setInterval(() => go(state.index + 1, true), 3300);
-                return playback();
+                return startClock();
             case 'predict':
                 state.attempts[state.index] = btn.dataset.choice;
                 pause();
@@ -911,6 +1006,22 @@
         $('diagram').querySelector(`[data-item="${id}"]`)?.focus({ preventScroll: true });
     });
     document.addEventListener('keydown', (e) => {
+        if ($('learn').classList.contains('wide') && !dialog.open && e.key === 'Escape') return action('wide');
+        if (
+            !preview &&
+            state &&
+            !state.legacy &&
+            AXIOM.state.appMode === 'LOBBY' &&
+            !dialog.open &&
+            !e.target.closest('input,textarea,select,button,[data-item], [contenteditable]') &&
+            !e.metaKey &&
+            !e.ctrlKey &&
+            !e.altKey &&
+            ['ArrowLeft', 'ArrowRight', ' '].includes(e.key)
+        ) {
+            e.preventDefault();
+            return action(e.key === ' ' ? 'play' : e.key === 'ArrowLeft' ? 'prev' : 'next');
+        }
         if (e.key === 'Escape' && !dialog.open && $('quick-presets').classList.contains('active'))
             $('close-presets').click();
     });

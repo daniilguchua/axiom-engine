@@ -48,6 +48,23 @@
             clearTimeout(Number(graphDiv.dataset.safetyTimer));
         }
 
+        const expand=wrapper.querySelector('[data-stage-expand]');
+        if(expand){
+            expand.onclick = async () => {
+                if(wrapper.classList.contains('full-graph')) wrapper.classList.remove('full-graph');
+                else if(document.fullscreenElement===wrapper) await document.exitFullscreen();
+                else if(document.fullscreenEnabled) await wrapper.requestFullscreen().catch(()=>wrapper.classList.toggle('full-graph'));
+                else wrapper.classList.toggle('full-graph');
+                update();
+            };
+            function update(){
+                const big=document.fullscreenElement===wrapper || wrapper.classList.contains('full-graph');
+                expand.textContent=big?'Exit':'Expand';
+                expand.setAttribute('aria-label',big?'Exit expanded diagram':'Expand diagram');
+                requestAnimationFrame(fitDiagram);
+            }
+            wrapper.addEventListener('fullscreenchange',update);
+        }
         fitDiagram();
         const resize = new ResizeObserver(() => {
             if (wrapper.isConnected) fitDiagram();

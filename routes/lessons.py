@@ -8,6 +8,7 @@ from flask import Blueprint, g, jsonify, request
 from core.config import get_gemini_model, get_genai_client, get_session_manager
 from core.decorators import rate_limit, validate_session
 from core.lessons import build_lesson, check, edge
+from core.model_retry import models, temporary_error
 
 lessons_bp = Blueprint("lessons", __name__)
 log = logging.getLogger(__name__)
@@ -110,25 +111,33 @@ def tutor():
     reply = {"index": data["index"], "request_id": str(data.get("request_id", ""))[:64]}
     client = get_genai_client()
     if client:
-        try:
-            result = client.models.generate_content(
-                model=get_gemini_model(fast=True),
-                contents=json.dumps(context, ensure_ascii=False),
-                config={
-                    "response_mime_type": "application/json",
-                    "response_json_schema": SCHEMA,
-                    "system_instruction": TUTOR,
-                    "http_options": {"timeout": 18000},
-                },
-            )
-            parsed = json.loads(result.text)
-            if (
-                isinstance(parsed.get("answer"), str)
-                and parsed["answer"].strip()
-                and isinstance(parsed.get("highlight"), list)
-            ):
-                highlights = [v for v in parsed["highlight"] if v in ids][:4]
-                return jsonify(**reply, source="ai", answer=parsed["answer"][:1800], highlight=highlights)
-        except Exception as exc:
-            log.warning("Tutor unavailable (%s)", type(exc).__name__)
+        candidates = models(get_gemini_model(fast=True))
+        for model in candidates:
+            try:
+                result = client.models.generate_content(
+                    model=model,
+                    contents=json.dumps(context, ensure_ascii=False),
+                    config={
+                        "response_mime_type": "application/json",
+                        "response_json_schema": SCHEMA,
+                        "system_instruction": TUTOR,
+                        "http_options": {
+                            "timeout": 13000 if len(candidates) > 1 else 20000,
+                            "retry_options": {"attempts": 1},
+                        },
+                        **({"thinking_config": {"thinking_level": "LOW"}} if model == "gemini-3.8-flash" else {}),
+                    },
+                )
+                parsed = json.loads(result.text)
+                if (
+                    isinstance(parsed.get("answer"), str)
+                    and parsed["answer"].strip()
+                    and isinstance(parsed.get("highlight"), list)
+                ):
+                    highlights = [v for v in parsed["highlight"] if v in ids][:4]
+                    return jsonify(**reply, source="ai", answer=parsed["answer"][:1800], highlight=highlights)
+            except Exception as exc:
+                log.warning("Tutor unavailable (%s)", type(exc).__name__)
+                if not temporary_error(model, exc):
+                    break
     return jsonify(**reply, source="lesson", answer=local, highlight=[])

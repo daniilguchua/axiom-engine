@@ -13,6 +13,7 @@ from google import genai
 
 from core.config import get_cache_manager, get_gemini_model, get_session_manager
 from core.decorators import rate_limit, require_configured_api_key, validate_session
+from core.model_retry import models, temporary_error
 from core.prompts import DIFFICULTY_PROMPTS
 from core.prompts.document_qa import get_document_qa_prompt, get_document_simulation_instruction
 from core.prompts.examples import TRACE_STEP_EXAMPLE
@@ -647,7 +648,11 @@ def chat():
     if visible is not None and not (is_explicit_continue or is_new_sim or is_regenerate or is_doc_qa):
         index = visible.get("index") if isinstance(visible, dict) else None
         steps = user_db.get("current_sim_data") or []
-        if type(index) is not int or not 0 <= index < len(steps) or steps[index].get("instruction") != visible.get("instruction"):
+        if (
+            type(index) is not int
+            or not 0 <= index < len(steps)
+            or steps[index].get("instruction") != visible.get("instruction")
+        ):
             return jsonify(error="This simulation is no longer active. Reopen it to ask about that step."), 409
         user_db["current_step_index"] = index
         is_continue = False
@@ -1001,20 +1006,32 @@ You are **AXIOM**, an expert CS teaching assistant. Answer the user's question t
 
         chunks = []
 
-        try:
-            stream = client.models.generate_content_stream(
-                model=model, contents=full_prompt, config=genai.types.GenerateContentConfig(**config)
+        candidates = models(model)
+        for attempt, candidate in enumerate(candidates):
+            run = dict(config)
+            if candidate != model:
+                run.pop("thinking_config", None)
+            run["http_options"] = genai.types.HttpOptions(
+                timeout=35000 if len(candidates) > 1 else 45000, retry_options=genai.types.HttpRetryOptions(attempts=1)
             )
-
-            for chunk in stream:
-                if chunk.text:
-                    chunks.append(chunk.text)
-                    if not expect_json:
-                        yield chunk.text
-        except Exception as e:
-            logger.exception(f"Streaming error: {e}")
-            yield "\n\n**SYSTEM ERROR:** Gemini could not complete the request. Check the server key, model access, or quota."
-            return
+            try:
+                stream = client.models.generate_content_stream(
+                    model=candidate, contents=full_prompt, config=genai.types.GenerateContentConfig(**run)
+                )
+                for chunk in stream:
+                    if chunk.text:
+                        chunks.append(chunk.text)
+                        if not expect_json:
+                            yield chunk.text
+                break
+            except Exception as exc:
+                logger.warning("Simulation interrupted (%s)", type(exc).__name__)
+                # Never append a second reply to text already streamed to a learner.
+                if temporary_error(candidate, exc) and attempt + 1 < len(candidates) and (expect_json or not chunks):
+                    chunks.clear()
+                    continue
+                yield "\n\n**SYSTEM ERROR:** Gemini could not complete the request. Check the server key, model access, or quota."
+                return
 
         full_response = "".join(chunks)
 

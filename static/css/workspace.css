@@ -1,0 +1,305 @@
+/* Reserve a visible frame for the diagram and its transport. */
+#learn:not(.preview) {
+    max-width: 1640px;
+}
+#learn .lab-pick,
+#learn .rate {
+    color: #80e5d3;
+    background: #12292b;
+    border: 1px solid #285052;
+    border-radius: 9px;
+    padding: 8px 12px;
+    white-space: nowrap;
+    font-weight: 600;
+}
+#learn .rate {
+    min-width: 40px;
+    padding: 7px;
+    font: 600 12px var(--font-mono);
+}
+#learn #playback {
+    flex: none;
+    padding: 9px 14px;
+    gap: 10px;
+}
+#playback input {
+    min-width: 30px;
+}
+#learn #playback [data-do='wide'] {
+    color: var(--study-violet);
+    padding: 8px;
+}
+#learn .distances.many {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 3px;
+    padding: 5px 10px;
+}
+#learn .distances.many button {
+    padding: 4px 1px;
+    gap: 4px;
+    white-space: nowrap;
+}
+.distances.many s {
+    display: none;
+}
+#learn .cells.many,
+#learn .cells.dozen {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 5px;
+    max-width: 760px;
+    margin: auto;
+}
+#learn .cells.dozen {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+#learn .cells:is(.many, .dozen) button {
+    min-width: 0;
+    max-width: none;
+    grid-template-rows: 14px clamp(26px, 5dvh, 55px) 15px;
+    gap: 2px;
+    padding: 0;
+}
+#learn .cells:is(.many, .dozen) button small {
+    font-size: 10px;
+    white-space: nowrap;
+}
+#learn .arr-board {
+    gap: 10px;
+    padding: 10px;
+    justify-content: safe center;
+}
+#learn .s-board,
+#learn #diagram,
+#learn #stage {
+    min-height: 0;
+}
+#learn .s-board:not(.arr-board) {
+    padding: 0 0 6px;
+}
+#learn .graph-port {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    margin: 38px 0 0;
+}
+#learn .s-tools {
+    top: 5px;
+    right: 8px;
+}
+#learn #diagram .s-graph[width='100%'] {
+    height: 100%;
+    max-height: none;
+    overflow: hidden;
+}
+#learn .s-legend {
+    margin: 2px auto;
+    min-height: 18px;
+}
+#learn #stage {
+    container-type: inline-size;
+}
+#study-dialog select {
+    border: 1px solid #46465b;
+    border-radius: 7px;
+    padding: 9px;
+    color: white;
+    background: #181927;
+}
+@media (min-width: 801px) {
+    #learn:not(.preview) #study-toolbar {
+        padding-block: 12px 8px;
+    }
+    #learn:not(.preview) #study-grid {
+        height: calc(100dvh - 224px);
+        min-height: 350px;
+        grid-template-rows: minmax(0, 1fr);
+    }
+    #learn:not(.preview) #guided-depth {
+        margin-bottom: 10px;
+    }
+    #learn.preview #study-grid {
+        height: clamp(320px, calc(100dvh - 428px), 550px);
+        grid-template-rows: minmax(0, 1fr);
+    }
+    .preview #guide {
+        overflow: auto;
+    }
+    #learn .preview-card {
+        padding: clamp(14px, 2vh, 28px) 26px;
+    }
+    @media (max-height: 820px) {
+        #welcome {
+            padding: 15px 0;
+        }
+        #welcome h1 {
+            font-size: 40px;
+        }
+        #welcome p {
+            margin: 6px auto 12px;
+        }
+        #learn.preview #study-grid {
+            height: clamp(302px, calc(100dvh - 365px), 450px);
+        }
+        #learn .preview-card :is(p, h2, .comparisons) {
+            margin: 6px 0;
+        }
+        #learn .preview-card h2 {
+            font-size: 23px;
+        }
+        #learn .preview-card p {
+            font-size: 14px;
+        }
+        #learn .preview-card > small {
+            display: none;
+        }
+    }
+}
+@container (max-width:650px) {
+    #learn .cells.dozen {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    #learn .cells.dozen button {
+        grid-template-rows: 11px 24px 11px;
+    }
+}
+@media (max-width: 800px) {
+    #learn #playback {
+        padding: 6px;
+        gap: 4px;
+    }
+    #learn #playback span {
+        font-size: 11px;
+        white-space: nowrap;
+    }
+    #learn #playback .step-controls {
+        gap: 0;
+    }
+    #learn #study-toolbar {
+        gap: 6px;
+    }
+    #learn.preview #study-toolbar .s-eyebrow {
+        display: none;
+    }
+    #learn .lab-pick {
+        padding: 6px;
+        font-size: 12px;
+    }
+    #learn:not(.preview) #study-toolbar {
+        flex-wrap: wrap;
+        padding: 6px 0;
+    }
+    #learn:not(.preview) #study-toolbar h2 {
+        display: none;
+    }
+    #learn:not(.preview) #study-toolbar .study-actions {
+        gap: 4px;
+    }
+    #learn:not(.preview) #stage {
+        height: clamp(264px, calc(100dvh - 168px - clamp(220px, 100dvh - 515px, 43dvh)), 510px);
+    }
+    #learn.preview #stage {
+        height: clamp(285px, 41dvh, 415px);
+    }
+    #learn #diagram .graph-port {
+        margin-top: 35px;
+    }
+    #learn .distances.many {
+        grid-template-columns: repeat(5, 1fr);
+        padding: 2px;
+        gap: 0;
+    }
+    #learn .distances.many small {
+        display: none;
+    }
+    #learn .distances.many button {
+        font-size: 11px;
+        padding: 2px;
+    }
+    #learn .cells.many button {
+        grid-template-rows: 11px 23px 11px;
+        font-size: 12px;
+    }
+    #learn .cells.many button small {
+        font-size: 9px;
+    }
+    #learn .arr-board {
+        padding: 5px;
+        gap: 3px;
+    }
+    #learn .arr-board p {
+        font-size: 12px;
+    }
+    #learn .cell-line > small {
+        margin: 0;
+    }
+}
+#learn.wide {
+    position: fixed;
+    inset: 0;
+    z-index: 650;
+    background: #10101a;
+    max-width: none;
+    padding: 8px;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+}
+#learn.wide :is(#guide, #guided-depth, #study-more) {
+    display: none;
+}
+#learn.wide:not(.preview) #study-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    height: auto;
+    min-height: 0;
+}
+#learn.wide:not(.preview) #stage {
+    height: auto;
+}
+#learn.wide #study-toolbar {
+    padding: 0 4px 6px;
+}
+.mermaid-wrapper:is(:fullscreen, .full-graph) {
+    height: 100dvh !important;
+    width: 100vw !important;
+    background: #11131f !important;
+    overflow: hidden !important;
+    inset: 0;
+    position: fixed;
+    z-index: 9999;
+}
+@media (max-width: 800px) and (max-height: 740px) {
+    #learn:not(.preview, .wide) #stage {
+        height: max(270px, calc(100dvh - 354px));
+    }
+    #learn .cell-line > small {
+        display: none;
+    }
+    #learn .arr-board p {
+        margin: 1px;
+    }
+    #learn .arr-board > b {
+        font-size: 14px;
+    }
+    #learn .cells:is(.many, .dozen) button {
+        grid-template-rows: 11px 22px 10px;
+        gap: 1px;
+    }
+    #learn .cells:is(.many, .dozen) {
+        row-gap: 2px;
+    }
+    #learn .distances.many {
+        display: none;
+    }
+}
+#learn.wide #stage .graph-port {
+    margin-top: 43px;
+}
+#learn .cells:is(.many, .dozen) button small {
+    letter-spacing: 0;
+}
+#learn .cells.many button small {
+    font-size: clamp(9px, 1.6cqw, 12px);
+}

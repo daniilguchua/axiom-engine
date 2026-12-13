@@ -100,6 +100,7 @@
         overlay.className = 'hud-overlay';
         overlay.innerHTML = `
             <div class="graph-zoom" role="group" aria-label="Diagram zoom">
+                <button type="button" data-stage-expand aria-label="Expand diagram">Expand</button>
                 <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
                 <button type="button" data-zoom="fit" aria-label="Fit diagram">Fit</button>
                 <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
